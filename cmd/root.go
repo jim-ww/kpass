@@ -67,6 +67,7 @@ or the "database" key of the configuration file, in that order.`,
 		newSearchCmd(v),
 		newInfoCmd(v),
 		newAttachmentCmd(v),
+		newKeyFileCmd(),
 	)
 	return root
 }

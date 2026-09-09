@@ -1,0 +1,37 @@
+# kpgo
+
+A KeePassXC-compatible client in Go. CLI first, then a TUI, then browser
+integration. No cgo anywhere, so cross-compilation stays trivial.
+
+## Done
+
+- [x] kdbx core: open, fidelity check, guarded save (backups, atomic write,
+      verify-before-install, external-modification detection)
+- [x] tree navigation, fields, custom fields
+- [x] attachments
+- [x] key files (read any format, generate KeePassXC 2.0 XML)
+- [x] CLI: ls, show, search, info, attachment, keyfile
+
+## CLI parity with keepassxc-cli
+
+- [ ] generate, diceware, estimate
+- [ ] add, edit, rm, mv, mkdir, rmdir
+- [ ] clip (clipboard with timed clear)
+- [ ] TOTP: show, add, edit
+- [ ] db-create, db-edit (passphrase, key file, KDF settings)
+- [ ] export / import (KeePassXC XML, CSV)
+- [ ] merge
+- [ ] analyze (breached password lists), health report
+- [ ] history: list, restore, prune
+- [ ] recycle bin handling
+
+## Beyond parity
+
+- [ ] daemon holding the unlocked database, with a control socket
+- [ ] browser integration: kpxc protocol, native messaging proxy, associations
+- [ ] SSH agent
+
+## TUI
+
+Only once the CLI is complete and tested. bubbletea + lipgloss + bubblezone,
+every action reachable by mouse as well as by key.

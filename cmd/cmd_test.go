@@ -272,3 +272,18 @@ func TestAttachmentImportUnderADifferentName(t *testing.T) {
 		t.Errorf("attachment not stored under the given name:\n%s", out)
 	}
 }
+
+func TestKeyFileCreate(t *testing.T) {
+	isolate(t)
+	path := filepath.Join(t.TempDir(), "db.keyx")
+
+	if out, err := run(t, fixture, "keyfile", "create", path); err != nil {
+		t.Fatalf("keyfile create = %v\n%s", err, out)
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("key file was not created: %v", err)
+	}
+	if _, err := run(t, fixture, "keyfile", "create", path); err == nil {
+		t.Error("keyfile create overwrote an existing file")
+	}
+}
