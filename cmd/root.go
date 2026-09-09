@@ -60,6 +60,7 @@ or the "database" key of the configuration file, in that order.`,
 	root.AddGroup(
 		&cobra.Group{ID: groupRead, Title: "Reading:"},
 		&cobra.Group{ID: groupWrite, Title: "Writing:"},
+		&cobra.Group{ID: groupUtil, Title: "Passwords:"},
 	)
 	root.AddCommand(
 		newListCmd(v),
@@ -68,6 +69,9 @@ or the "database" key of the configuration file, in that order.`,
 		newInfoCmd(v),
 		newAttachmentCmd(v),
 		newKeyFileCmd(),
+		newGenerateCmd(v),
+		newDicewareCmd(v),
+		newEstimateCmd(v),
 	)
 	return root
 }
@@ -75,6 +79,7 @@ or the "database" key of the configuration file, in that order.`,
 const (
 	groupRead  = "read"
 	groupWrite = "write"
+	groupUtil  = "util"
 )
 
 func initConfig(v *viper.Viper, cmd *cobra.Command) error {
