@@ -1,0 +1,123 @@
+package kdbx
+
+import (
+	"bytes"
+	"compress/gzip"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"io"
+	"slices"
+
+	"github.com/tobischo/gokeepasslib/v3"
+)
+
+// Attachment describes a file stored inside an entry.
+type Attachment struct {
+	Name string
+	Size int
+}
+
+// Attachments lists the entry's attachments.
+func (e *Entry) Attachments() ([]Attachment, error) {
+	out := make([]Attachment, 0, len(e.raw.Binaries))
+	for _, ref := range e.raw.Binaries {
+		binary := e.db.raw.FindBinary(ref.Value.ID)
+		if binary == nil {
+			return nil, fmt.Errorf("attachment %q of %q references missing binary %d", ref.Name, e.Path(), ref.Value.ID)
+		}
+		content, err := e.db.binaryBytes(binary)
+		if err != nil {
+			return nil, fmt.Errorf("reading attachment %q of %q: %w", ref.Name, e.Path(), err)
+		}
+		out = append(out, Attachment{Name: ref.Name, Size: len(content)})
+	}
+	return out, nil
+}
+
+// Attachment returns the contents of one attachment by name.
+func (e *Entry) Attachment(name string) ([]byte, error) {
+	for _, ref := range e.raw.Binaries {
+		if ref.Name != name {
+			continue
+		}
+		binary := e.db.raw.FindBinary(ref.Value.ID)
+		if binary == nil {
+			return nil, fmt.Errorf("attachment %q of %q references missing binary %d", name, e.Path(), ref.Value.ID)
+		}
+		content, err := e.db.binaryBytes(binary)
+		if err != nil {
+			return nil, fmt.Errorf("reading attachment %q of %q: %w", name, e.Path(), err)
+		}
+		return content, nil
+	}
+	return nil, fmt.Errorf("attachment %q of %q: %w", name, e.Path(), ErrNotFound)
+}
+
+// AddAttachment stores data in the entry under name. An existing attachment of
+// the same name is replaced.
+//
+// The binary itself is shared storage in the database, so removing the previous
+// reference is enough: the encoder drops binaries nothing points at any more.
+func (e *Entry) AddAttachment(name string, data []byte) error {
+	e.RemoveAttachment(name)
+
+	binary := e.db.raw.AddBinary(data)
+	if binary == nil {
+		return fmt.Errorf("adding attachment %q to %q: database rejected the binary", name, e.Path())
+	}
+	e.raw.Binaries = append(e.raw.Binaries, binary.CreateReference(name))
+	e.touch()
+	return nil
+}
+
+// RemoveAttachment removes an attachment by name, reporting whether it existed.
+func (e *Entry) RemoveAttachment(name string) bool {
+	i := slices.IndexFunc(e.raw.Binaries, func(r gokeepasslib.BinaryReference) bool {
+		return r.Name == name
+	})
+	if i < 0 {
+		return false
+	}
+	e.raw.Binaries = slices.Delete(e.raw.Binaries, i, i+1)
+	e.touch()
+	return true
+}
+
+// binaryBytes decodes stored binary content.
+//
+// gokeepasslib's own accessor guesses the storage format by trying to base64
+// decode the content and falling back if that fails, which silently corrupts
+// any KDBX 4 attachment whose raw bytes happen to be valid base64. The format
+// is not ambiguous: KDBX 3.1 stores binaries base64 encoded inside the XML,
+// KDBX 4 stores them raw in the inner header, and the file version says which.
+func (db *DB) binaryBytes(b *gokeepasslib.Binary) ([]byte, error) {
+	content := b.Content
+
+	if !db.raw.Header.IsKdbx4() {
+		decoded, err := base64.StdEncoding.AppendDecode(nil, content)
+		if err != nil {
+			return nil, fmt.Errorf("decoding binary %d: %w", b.ID, err)
+		}
+		content = decoded
+	}
+
+	// KeePass never compresses a stream protected binary and ignores the
+	// Compressed flag when reading one.
+	protected := b.Protected != nil && bool(b.Protected.Bool)
+	if !bool(b.Compressed.Bool) || protected {
+		return content, nil
+	}
+
+	r, err := gzip.NewReader(bytes.NewReader(content))
+	if err != nil {
+		return nil, fmt.Errorf("decompressing binary %d: %w", b.ID, err)
+	}
+	defer r.Close()
+
+	out, err := io.ReadAll(r)
+	if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) {
+		return nil, fmt.Errorf("decompressing binary %d: %w", b.ID, err)
+	}
+	return out, nil
+}
