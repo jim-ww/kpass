@@ -47,6 +47,41 @@ func (p *prompter) passphrase(prompt string) ([]byte, error) {
 	return pass, nil
 }
 
+// newPassphrase asks for a passphrase and a confirmation of it.
+func (p *prompter) newPassphrase(prompt string) ([]byte, error) {
+	first, err := p.passphrase(prompt)
+	if err != nil {
+		return nil, err
+	}
+	second, err := p.passphrase("Repeat: ")
+	if err != nil {
+		return nil, err
+	}
+	if string(first) != string(second) {
+		clear(first)
+		clear(second)
+		return nil, fmt.Errorf("passphrases do not match")
+	}
+	clear(second)
+	return first, nil
+}
+
+// confirm asks a yes/no question, defaulting to no.
+func (p *prompter) confirm(question string) (bool, error) {
+	fmt.Fprintf(p.out, "%s [y/N] ", question)
+
+	answer, err := p.line()
+	if err != nil {
+		return false, err
+	}
+	switch strings.ToLower(strings.TrimSpace(string(answer))) {
+	case "y", "yes":
+		return true, nil
+	default:
+		return false, nil
+	}
+}
+
 func (p *prompter) line() ([]byte, error) {
 	line, err := p.in.ReadString('\n')
 	if err != nil && (err != io.EOF || line == "") {

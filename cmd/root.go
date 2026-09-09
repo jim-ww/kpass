@@ -72,6 +72,15 @@ or the "database" key of the configuration file, in that order.`,
 		newGenerateCmd(v),
 		newDicewareCmd(v),
 		newEstimateCmd(v),
+		newAddCmd(v),
+		newEditCmd(v),
+		newRemoveCmd(v),
+		newMoveCmd(v),
+		newMkdirCmd(v),
+		newRmdirCmd(v),
+		newHistoryCmd(v),
+		newTrashCmd(v),
+		newClipCmd(v),
 	)
 	return root
 }

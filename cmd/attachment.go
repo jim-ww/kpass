@@ -139,7 +139,8 @@ name is given. An attachment of the same name is replaced.`,
 				name = args[2]
 			}
 
-			db, err := openDatabase(cmd, v)
+			s := newSession(cmd, v)
+			db, err := s.open()
 			if err != nil {
 				return err
 			}
@@ -150,7 +151,7 @@ name is given. An attachment of the same name is replaced.`,
 			if err := entry.AddAttachment(name, content); err != nil {
 				return err
 			}
-			return db.Save(saveOptions(v)...)
+			return s.save(db)
 		},
 	}
 	return cmd
@@ -163,7 +164,8 @@ func newAttachmentRemoveCmd(v *viper.Viper) *cobra.Command {
 		Short:   "Remove an attachment from an entry",
 		Args:    cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			db, err := openDatabase(cmd, v)
+			s := newSession(cmd, v)
+			db, err := s.open()
 			if err != nil {
 				return err
 			}
@@ -174,7 +176,7 @@ func newAttachmentRemoveCmd(v *viper.Viper) *cobra.Command {
 			if !entry.RemoveAttachment(args[1]) {
 				return fmt.Errorf("entry %q has no attachment %q: %w", entry.Path(), args[1], kdbx.ErrNotFound)
 			}
-			return db.Save(saveOptions(v)...)
+			return s.save(db)
 		},
 	}
 }
