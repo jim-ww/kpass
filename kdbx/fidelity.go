@@ -62,7 +62,7 @@ func (d Difference) String() string {
 		}
 		return fmt.Sprintf("%s: %s", d.Kind, d.Path)
 	case DiffOrder:
-		return fmt.Sprintf("%s: %s [%s] -> [%s]", d.Kind, d.Path, d.Was, d.Now)
+		return fmt.Sprintf("%s: %s [%s] -> [%s]", d.Kind, d.Path, truncate(d.Was, 80), truncate(d.Now, 80))
 	default:
 		return fmt.Sprintf("%s: %s", d.Kind, d.Path)
 	}

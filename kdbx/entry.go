@@ -62,16 +62,28 @@ func (e *Entry) Field(key string) string {
 // a non-empty value.
 func (e *Entry) HasField(key string) bool { return e.raw.GetIndex(key) >= 0 }
 
-// Fields iterates the entry's fields in the order they are stored.
+// Fields iterates the entry's fields, the five KeePass standard ones first in
+// their conventional order and the custom fields after them in storage order.
 func (e *Entry) Fields() iter.Seq[Field] {
 	return func(yield func(Field) bool) {
+		for _, key := range standardFields {
+			if i := e.raw.GetIndex(key); i >= 0 && !yield(fieldAt(e.raw.Values[i])) {
+				return
+			}
+		}
 		for _, v := range e.raw.Values {
-			f := Field{Key: v.Key, Value: v.Value.Content, Protected: bool(v.Value.Protected.Bool)}
-			if !yield(f) {
+			if slices.Contains(standardFields, v.Key) {
+				continue
+			}
+			if !yield(fieldAt(v)) {
 				return
 			}
 		}
 	}
+}
+
+func fieldAt(v gokeepasslib.ValueData) Field {
+	return Field{Key: v.Key, Value: v.Value.Content, Protected: bool(v.Value.Protected.Bool)}
 }
 
 // SetField sets a field's value, creating it if necessary, and records the

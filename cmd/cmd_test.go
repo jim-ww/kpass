@@ -1,0 +1,274 @@
+package cmd
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+const (
+	fixture     = "../kdbx/testdata/keepassxc.kdbx"
+	fixturePass = "hunter2"
+)
+
+// run drives a fresh command tree exactly as a user would, with the passphrase
+// on standard input, and returns the combined output.
+func run(t *testing.T, db string, args ...string) (string, error) {
+	t.Helper()
+	isolate(t)
+
+	var out bytes.Buffer
+	root := NewRootCmd()
+	root.SetOut(&out)
+	root.SetErr(&out)
+	root.SetIn(strings.NewReader(fixturePass + "\n"))
+	root.SetArgs(append([]string{"--database", db}, args...))
+
+	err := root.ExecuteContext(t.Context())
+	return out.String(), err
+}
+
+// writable copies the fixture so a test that saves cannot touch the original.
+func writable(t *testing.T) string {
+	t.Helper()
+
+	data, err := os.ReadFile(fixture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "test.kdbx")
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestReadCommands(t *testing.T) {
+	tests := []struct {
+		name    string
+		args    []string
+		want    []string
+		notWant []string
+		wantErr bool
+	}{{
+		name: "ls",
+		args: []string{"ls"},
+		want: []string{"Work/", "Recycle Bin/"},
+	}, {
+		name: "ls recursive",
+		args: []string{"ls", "-R"},
+		want: []string{"Work/", "Example", "Servers/", "host1"},
+	}, {
+		name: "ls group",
+		args: []string{"ls", "Work/Servers"},
+		want: []string{"host1"},
+	}, {
+		name:    "ls unknown group",
+		args:    []string{"ls", "Nope"},
+		wantErr: true,
+	}, {
+		name:    "show masks protected fields",
+		args:    []string{"show", "Work/Example"},
+		want:    []string{"Title:", "Example", "PROTECTED", "note.txt"},
+		notWant: []string{"s3cret"},
+	}, {
+		name: "show reveals with -s",
+		args: []string{"show", "-s", "Work/Example"},
+		want: []string{"s3cret"},
+	}, {
+		name:    "show single attribute",
+		args:    []string{"show", "-a", "UserName", "Work/Example"},
+		want:    []string{"alice2"},
+		notWant: []string{"UserName:"},
+	}, {
+		name:    "show unknown attribute",
+		args:    []string{"show", "-a", "Nope", "Work/Example"},
+		wantErr: true,
+	}, {
+		name:    "show unknown entry",
+		args:    []string{"show", "Work/Nope"},
+		wantErr: true,
+	}, {
+		name: "search",
+		args: []string{"search", "alice"},
+		want: []string{"Work/Example"},
+	}, {
+		name:    "search without matches fails",
+		args:    []string{"search", "nothing-matches-this"},
+		wantErr: true,
+	}, {
+		name: "info reports fidelity",
+		args: []string{"info"},
+		want: []string{"KDBX 4.1", "Entries:", "Fidelity:"},
+	}, {
+		name: "attachment ls",
+		args: []string{"attachment", "ls", "Work/Example"},
+		want: []string{"note.txt", "20 bytes"},
+	}}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			out, err := run(t, fixture, tt.args...)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("error = %v, wantErr %v\n%s", err, tt.wantErr, out)
+			}
+			for _, want := range tt.want {
+				if !strings.Contains(out, want) {
+					t.Errorf("output missing %q:\n%s", want, out)
+				}
+			}
+			for _, notWant := range tt.notWant {
+				if strings.Contains(out, notWant) {
+					t.Errorf("output unexpectedly contains %q:\n%s", notWant, out)
+				}
+			}
+		})
+	}
+}
+
+// isolate points the configuration search at an empty directory, so tests never
+// pick up the configuration of whoever is running them.
+func isolate(t *testing.T) {
+	t.Helper()
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+}
+
+func TestMissingDatabase(t *testing.T) {
+	isolate(t)
+
+	var out bytes.Buffer
+	root := NewRootCmd()
+	root.SetOut(&out)
+	root.SetErr(&out)
+	root.SetArgs([]string{"ls"})
+
+	if err := root.ExecuteContext(t.Context()); err == nil {
+		t.Fatal("expected an error when no database is configured")
+	}
+}
+
+func TestWrongPassphrase(t *testing.T) {
+	isolate(t)
+
+	var out bytes.Buffer
+	root := NewRootCmd()
+	root.SetOut(&out)
+	root.SetErr(&out)
+	root.SetIn(strings.NewReader("wrong\n"))
+	root.SetArgs([]string{"--database", fixture, "ls"})
+
+	err := root.ExecuteContext(t.Context())
+	if err == nil || !strings.Contains(err.Error(), "passphrase") {
+		t.Fatalf("error = %v, want a passphrase error", err)
+	}
+}
+
+func TestDatabaseFromEnvironment(t *testing.T) {
+	isolate(t)
+	t.Setenv("KPGO_DATABASE", fixture)
+
+	var out bytes.Buffer
+	root := NewRootCmd()
+	root.SetOut(&out)
+	root.SetErr(&out)
+	root.SetIn(strings.NewReader(fixturePass + "\n"))
+	root.SetArgs([]string{"ls"})
+
+	if err := root.ExecuteContext(t.Context()); err != nil {
+		t.Fatalf("Execute() = %v\n%s", err, out.String())
+	}
+	if !strings.Contains(out.String(), "Work/") {
+		t.Errorf("output = %q, want the fixture's groups", out.String())
+	}
+}
+
+func TestAttachmentExport(t *testing.T) {
+	dest := filepath.Join(t.TempDir(), "note.txt")
+
+	if out, err := run(t, fixture, "attachment", "export", "Work/Example", "note.txt", dest); err != nil {
+		t.Fatalf("export = %v\n%s", err, out)
+	}
+	content, err := os.ReadFile(dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := string(content), "attachment contents\n"; got != want {
+		t.Errorf("exported %q, want %q", got, want)
+	}
+
+	// A second export must not silently overwrite what is already there.
+	if _, err := run(t, fixture, "attachment", "export", "Work/Example", "note.txt", dest); err == nil {
+		t.Error("export overwrote an existing file without --force")
+	}
+	if out, err := run(t, fixture, "attachment", "export", "-f", "Work/Example", "note.txt", dest); err != nil {
+		t.Errorf("export --force = %v\n%s", err, out)
+	}
+}
+
+func TestAttachmentExportToStdout(t *testing.T) {
+	out, err := run(t, fixture, "attachment", "export", "Work/Example", "note.txt", "-")
+	if err != nil {
+		t.Fatalf("export = %v\n%s", err, out)
+	}
+	if !strings.Contains(out, "attachment contents") {
+		t.Errorf("output = %q, want the attachment content", out)
+	}
+}
+
+func TestAttachmentImportAndRemove(t *testing.T) {
+	db := writable(t)
+
+	source := filepath.Join(t.TempDir(), "config.toml")
+	if err := os.WriteFile(source, []byte("key = 1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if out, err := run(t, db, "attachment", "import", "Work/Servers/host1", source); err != nil {
+		t.Fatalf("import = %v\n%s", err, out)
+	}
+
+	out, err := run(t, db, "attachment", "ls", "Work/Servers/host1")
+	if err != nil {
+		t.Fatalf("ls = %v\n%s", err, out)
+	}
+	if !strings.Contains(out, "config.toml") {
+		t.Fatalf("imported attachment not listed:\n%s", out)
+	}
+
+	if out, err := run(t, db, "attachment", "rm", "Work/Servers/host1", "config.toml"); err != nil {
+		t.Fatalf("rm = %v\n%s", err, out)
+	}
+	out, err = run(t, db, "attachment", "ls", "Work/Servers/host1")
+	if err != nil {
+		t.Fatalf("ls = %v\n%s", err, out)
+	}
+	if strings.Contains(out, "config.toml") {
+		t.Errorf("attachment still listed after removal:\n%s", out)
+	}
+
+	if _, err := run(t, db, "attachment", "rm", "Work/Servers/host1", "config.toml"); err == nil {
+		t.Error("removing a missing attachment did not fail")
+	}
+}
+
+func TestAttachmentImportUnderADifferentName(t *testing.T) {
+	db := writable(t)
+
+	source := filepath.Join(t.TempDir(), "id_ed25519")
+	if err := os.WriteFile(source, []byte("private key"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if out, err := run(t, db, "attachment", "import", "Work/Example", source, "ssh-key"); err != nil {
+		t.Fatalf("import = %v\n%s", err, out)
+	}
+	out, err := run(t, db, "attachment", "ls", "Work/Example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "ssh-key") {
+		t.Errorf("attachment not stored under the given name:\n%s", out)
+	}
+}
