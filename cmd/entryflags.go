@@ -6,6 +6,7 @@ import (
 
 	"github.com/jim/kpgo/genpass"
 	"github.com/jim/kpgo/kdbx"
+	"github.com/jim/kpgo/otp"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 	"github.com/spf13/viper"
@@ -20,6 +21,7 @@ func addEntryFlags(f *pflag.FlagSet) {
 	f.String("notes", "", "notes")
 	f.StringArray("field", nil, "set a custom field, as key=value; repeatable")
 	f.StringArray("protected-field", nil, "set a custom field whose value is encrypted; repeatable")
+	f.String("totp", "", "set up one-time passwords from an otpauth URI or a base32 secret")
 	f.BoolP("password-prompt", "p", false, "ask for the password")
 	f.BoolP("generate", "g", false, "generate the password")
 
@@ -62,6 +64,17 @@ func applyEntryFlags(s *session, entry *kdbx.Entry) (generated string, err error
 	protected, _ := flags.GetStringArray("protected-field")
 	if err := setCustomFields(entry, protected, true); err != nil {
 		return "", err
+	}
+
+	if flags.Changed("totp") {
+		raw, _ := flags.GetString("totp")
+		config, err := otp.Parse(raw)
+		if err != nil {
+			return "", err
+		}
+		if err := entry.SetTOTP(config); err != nil {
+			return "", err
+		}
 	}
 
 	prompt, _ := flags.GetBool("password-prompt")

@@ -128,7 +128,7 @@ The previous state is kept in the entry's history, so an edit can be undone with
 func anyEntryFlagChanged(cmd *cobra.Command) bool {
 	for _, name := range []string{
 		"title", "username", "url", "notes", "field", "protected-field",
-		"remove-field", "password-prompt", "generate",
+		"remove-field", "password-prompt", "generate", "totp",
 	} {
 		if cmd.Flags().Changed(name) {
 			return true

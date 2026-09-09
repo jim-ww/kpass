@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"text/tabwriter"
+	"time"
 
 	"github.com/jim/kpgo/kdbx"
 	"github.com/spf13/cobra"
@@ -37,6 +38,13 @@ to use in scripts.`,
 			attrs, _ := cmd.Flags().GetStringArray("attribute")
 			reveal, _ := cmd.Flags().GetBool("show-protected")
 
+			if totp, _ := cmd.Flags().GetBool("totp"); totp {
+				config, err := entry.TOTP()
+				if err != nil {
+					return err
+				}
+				return printCode(cmd, config, time.Now())
+			}
 			if len(attrs) > 0 {
 				return showAttributes(cmd, entry, attrs)
 			}
@@ -47,6 +55,7 @@ to use in scripts.`,
 
 	cmd.Flags().StringArrayP("attribute", "a", nil, "print only this field's value; repeatable")
 	cmd.Flags().BoolP("show-protected", "s", false, "reveal protected fields")
+	cmd.Flags().BoolP("totp", "t", false, "print the one-time password instead of the entry")
 	return cmd
 }
 
@@ -65,6 +74,12 @@ func showEntry(cmd *cobra.Command, entry *kdbx.Entry, reveal bool) {
 	defer w.Flush()
 
 	for f := range entry.Fields() {
+		// The one-time password fields hold machine-readable settings; what a
+		// reader wants to know is whether there is a code and what it is, so
+		// they are summarised below instead of dumped here.
+		if isTOTPField(f.Key) {
+			continue
+		}
 		value := f.Value
 		if f.Protected && !reveal {
 			value = masked
@@ -79,6 +94,10 @@ func showEntry(cmd *cobra.Command, entry *kdbx.Entry, reveal bool) {
 			continue
 		}
 		fmt.Fprintf(w, "%s:\t%s\n", f.Key, value)
+	}
+
+	if entry.HasTOTP() {
+		fmt.Fprintf(w, "TOTP:\t%s\n", totpSummary(entry, reveal))
 	}
 
 	if at, ok := entry.Expires(); ok {
@@ -98,4 +117,22 @@ func showEntry(cmd *cobra.Command, entry *kdbx.Entry, reveal bool) {
 	for _, a := range attachments {
 		fmt.Fprintf(w, "Attachment:\t%s (%d bytes)\n", a.Name, a.Size)
 	}
+}
+
+func isTOTPField(key string) bool {
+	return key == kdbx.FieldOTP || key == kdbx.FieldTOTPSeed || key == kdbx.FieldTOTPSettings
+}
+
+// totpSummary describes an entry's one-time password without printing a code:
+// a code shown in a listing is stale by the time it is read, and "kpgo otp"
+// exists to print one deliberately.
+func totpSummary(entry *kdbx.Entry, reveal bool) string {
+	config, err := entry.TOTP()
+	if err != nil {
+		return "misconfigured: " + err.Error()
+	}
+	if reveal {
+		return config.URI()
+	}
+	return "configured"
 }

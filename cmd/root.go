@@ -81,6 +81,7 @@ or the "database" key of the configuration file, in that order.`,
 		newHistoryCmd(v),
 		newTrashCmd(v),
 		newClipCmd(v),
+		newOTPCmd(v),
 	)
 	return root
 }

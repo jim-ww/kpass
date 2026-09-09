@@ -40,6 +40,20 @@ which nothing here can clear.`,
 				return err
 			}
 
+			timeout := v.GetDuration(key(prefixClipboard, "timeout"))
+
+			if totp, _ := cmd.Flags().GetBool("totp"); totp {
+				config, err := entry.TOTP()
+				if err != nil {
+					return err
+				}
+				code, err := config.Generate(time.Now())
+				if err != nil {
+					return err
+				}
+				return clipAndClear(cmd, code, "one-time password for "+entry.Path(), timeout)
+			}
+
 			field := kdbx.FieldPassword
 			if len(args) == 2 {
 				field = args[1]
@@ -47,13 +61,12 @@ which nothing here can clear.`,
 			if !entry.HasField(field) {
 				return fmt.Errorf("entry %q has no field %q", entry.Path(), field)
 			}
-
-			timeout := v.GetDuration(key(prefixClipboard, "timeout"))
 			return clipAndClear(cmd, entry.Field(field), fmt.Sprintf("%s of %s", field, entry.Path()), timeout)
 		},
 	}
 
 	cmd.Flags().DurationP("timeout", "t", 10*time.Second, "clear the clipboard after this long; 0 to leave it")
+	cmd.Flags().Bool("totp", false, "copy the one-time password instead of a field")
 	return cmd
 }
 

@@ -14,16 +14,16 @@ integration. No cgo anywhere, so cross-compilation stays trivial.
 
 ## CLI parity with keepassxc-cli
 
-- [ ] generate, diceware, estimate
-- [ ] add, edit, rm, mv, mkdir, rmdir
-- [ ] clip (clipboard with timed clear)
-- [ ] TOTP: show, add, edit
+- [x] generate, diceware, estimate
+- [x] add, edit, rm, mv, mkdir, rmdir
+- [x] clip (clipboard with timed clear)
+- [x] TOTP: otp, otp set, otp rm, show -t, clip --totp
 - [ ] db-create, db-edit (passphrase, key file, KDF settings)
 - [ ] export / import (KeePassXC XML, CSV)
 - [ ] merge
 - [ ] analyze (breached password lists), health report
-- [ ] history: list, restore, prune
-- [ ] recycle bin handling
+- [x] history: list, show, restore, clear
+- [x] recycle bin handling
 
 ## Beyond parity
 
