@@ -24,8 +24,20 @@ const (
 	keyBackupDir   = "backup-dir"
 )
 
-// version is overridden at build time with -ldflags.
-var version = "dev"
+// Build information, set at build time with -ldflags.
+var (
+	version = "dev"
+	commit  = "none"
+	date    = "unknown"
+)
+
+// versionString is what --version prints.
+func versionString() string {
+	if commit == "none" {
+		return version
+	}
+	return fmt.Sprintf("%s (commit %s, built %s)", version, commit, date)
+}
 
 // Execute runs the command tree. It exists for callers that do not need to
 // build the tree themselves.
@@ -39,7 +51,7 @@ func NewRootCmd() *cobra.Command {
 	root := &cobra.Command{
 		Use:     "kpgo",
 		Short:   "A KeePass database client",
-		Version: version,
+		Version: versionString(),
 		Long: `kpgo reads and writes KeePass 2 (.kdbx) databases.
 
 The database is taken from --database, the KPGO_DATABASE environment variable,

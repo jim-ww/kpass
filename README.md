@@ -1,0 +1,111 @@
+# kpgo
+
+A KeePassXC-compatible password manager for the command line.
+
+kpgo reads and writes ordinary `.kdbx` files. The same database works in
+KeePassXC and here, in either order, with nothing to convert.
+
+Nothing in it links against a C library, so it builds and cross-compiles with
+`go build` alone.
+
+## Why it is careful about your database
+
+A password manager that loses data is worse than no password manager. kpgo
+guards every write:
+
+- **It knows what it does not understand.** Opening a database re-encodes the
+  parsed model and compares it against the XML that was actually in the file. If
+  anything would be dropped, the database is readable but refused for writing,
+  and `kpgo info` tells you exactly what.
+- **It checks its work before replacing anything.** The new file is decrypted
+  and compared against the database in memory before it goes anywhere near the
+  original.
+- **It notices other writers.** A file that changed on disk since it was opened
+  is refused rather than overwritten.
+- **It keeps the previous versions.** Timestamped backups sit next to the
+  database, pruned to a configurable count, and every edit pushes the previous
+  state into the entry's history.
+- **It writes atomically.** A temporary file, fsynced, renamed into place, with
+  the directory synced too, so an interrupted save leaves the original intact.
+
+## Getting started
+
+```sh
+kpgo db create ~/passwords.kdbx --name Personal -t 1s
+export KPGO_DATABASE=~/passwords.kdbx
+
+kpgo add Work/Example -u alice --url https://example.com -g
+kpgo ls -R
+kpgo show Work/Example
+kpgo clip Work/Example
+```
+
+Set the database once in `~/.config/kpgo/config.yaml` instead of exporting it:
+
+```yaml
+database: ~/passwords.kdbx
+backup-count: 10
+
+generate:
+  length: 32
+  special: true
+
+diceware:
+  words: 6
+  separator: "-"
+
+clipboard:
+  timeout: 15s
+
+audit:
+  min-entropy: 70
+```
+
+Every setting can also be given as a flag, or as an environment variable named
+after it: `KPGO_DATABASE`, `KPGO_KEY_FILE`, `KPGO_BACKUP_COUNT`, and so on.
+
+## What it does
+
+| | |
+|---|---|
+| Reading | `ls`, `show`, `search`, `info`, `otp`, `clip`, `attachment`, `analyze`, `export` |
+| Writing | `add`, `edit`, `rm`, `mv`, `mkdir`, `rmdir`, `history`, `trash`, `import`, `merge`, `db`, `keyfile` |
+| Passwords | `generate`, `diceware`, `estimate` |
+
+Some things worth knowing about:
+
+- **One-time passwords.** `kpgo otp <entry>` prints a code; `otp set` takes an
+  `otpauth://` URI from a QR code or a bare base32 secret. TOTP, HOTP and Steam
+  Guard, read from every field KeePass clients store them in.
+- **Attachments.** Import, export and remove files stored inside entries.
+  Unlike KeePassXC's own XML export, kpgo's carries them.
+- **Merge.** `kpgo merge other.kdbx` brings another copy of the database up to
+  date into this one, matching by identity rather than by name, keeping the
+  losing version of any conflict in the entry's history.
+- **Analyze.** Weak, short, reused and expired passwords, and optionally ones
+  known to have been exposed — against a downloaded list, or the Have I Been
+  Pwned API, which is only ever sent a five character hash prefix.
+- **Format control.** KDBX 3.1, 4.0 and 4.1; AES-256, ChaCha20 or Twofish;
+  Argon2d, Argon2id or AES-KDF. `--unlock-time` measures your machine and picks
+  a cost to match.
+
+Run `kpgo <command> --help` for the details of any of them.
+
+## Shell completion
+
+```sh
+kpgo completion bash > /etc/bash_completion.d/kpgo
+kpgo completion zsh  > "${fpath[1]}/_kpgo"
+kpgo completion fish > ~/.config/fish/completions/kpgo.fish
+```
+
+## Building
+
+```sh
+go build ./...
+go test ./...
+```
+
+The tests cross-check everything they can against `keepassxc-cli`: databases
+written here are read by KeePassXC, and the other way round. They skip those
+checks if it is not installed.
