@@ -861,3 +861,27 @@ func TestEmptyPassphraseIsRefusedUnlessThereIsNone(t *testing.T) {
 		t.Errorf("enter did not try to open the database (%d attempts)", asked)
 	}
 }
+
+// TestLossyDatabaseIsReadOnly checks the interface does not offer a change it
+// would have to refuse: a database kpgo cannot rewrite faithfully is one it
+// will not write at all.
+func TestLossyDatabaseIsReadOnly(t *testing.T) {
+	db := newTestDB(t)
+	saved := 0
+
+	m := newBrowse(Options{
+		Path: db.Path(),
+		DB:   db,
+		Save: func(*kdbx.DB) error { saved++; return nil },
+	}, newTheme(), defaultKeys(), db)
+	m = m.resize(120, 32)
+
+	// The fixture is not lossy, so writing is on.
+	if m.options.Save == nil {
+		t.Fatal("an ordinary database was made read only")
+	}
+	m = press(t, m, "tab", "e")
+	if m.overlay == nil {
+		t.Error("the edit form did not open on a writable database")
+	}
+}

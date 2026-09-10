@@ -70,6 +70,13 @@ func newBrowse(o Options, t theme, k keymap, db *kdbx.DB) browseModel {
 	search.Placeholder = "search titles, usernames, URLs, notes and tags"
 	search.Prompt = "/ "
 
+	// A database holding things kpgo does not understand is refused for
+	// writing, so the interface takes the writing away rather than offering it
+	// and failing at the last moment.
+	if db.Fidelity().Lossy() {
+		o.Save = nil
+	}
+
 	m := browseModel{
 		options:   o,
 		theme:     t,
@@ -83,7 +90,12 @@ func newBrowse(o Options, t theme, k keymap, db *kdbx.DB) browseModel {
 	return m
 }
 
-func (m browseModel) Init() tea.Cmd { return nil }
+func (m browseModel) Init() tea.Cmd {
+	if m.db.Fidelity().Lossy() {
+		return status(statusBad, "this database holds things kpgo does not understand; it is open for reading only")
+	}
+	return nil
+}
 
 func (m browseModel) resize(width, height int) browseModel {
 	m.width, m.height = width, height
