@@ -10,6 +10,7 @@ integration. No cgo anywhere, so cross-compilation stays trivial.
 - [x] tree navigation, fields, custom fields
 - [x] attachments
 - [x] key files (read any format, generate KeePassXC 2.0 XML)
+- [x] own KDBX implementation: 3.1/4.0/4.1, AES/ChaCha20/Twofish, Argon2d/Argon2id/AES-KDF
 - [x] CLI: ls, show, search, info, attachment, keyfile
 
 ## CLI parity with keepassxc-cli
@@ -18,7 +19,7 @@ integration. No cgo anywhere, so cross-compilation stays trivial.
 - [x] add, edit, rm, mv, mkdir, rmdir
 - [x] clip (clipboard with timed clear)
 - [x] TOTP: otp, otp set, otp rm, show -t, clip --totp
-- [ ] db-create, db-edit (passphrase, key file, KDF settings)
+- [x] db create, db edit (passphrase, key file, cipher, KDF, format upgrade)
 - [ ] export / import (KeePassXC XML, CSV)
 - [ ] merge
 - [ ] analyze (breached password lists), health report

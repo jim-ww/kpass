@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // TestFormatMatrix creates a database in every combination of format version,
@@ -260,5 +261,129 @@ func TestTamperingIsDetected(t *testing.T) {
 
 	if _, err := Open(path, Credentials{Password: []byte("hunter2")}); err == nil {
 		t.Error("a tampered database opened without complaint")
+	}
+}
+
+func TestBenchmarkKDF(t *testing.T) {
+	for _, kind := range KDFs() {
+		t.Run(string(kind), func(t *testing.T) {
+			iterations, err := BenchmarkKDF(kind, 50*time.Millisecond, 8*1024*1024, 1)
+			if err != nil {
+				t.Fatalf("BenchmarkKDF() = %v", err)
+			}
+			if iterations == 0 {
+				t.Error("BenchmarkKDF() returned no iterations")
+			}
+		})
+	}
+
+	if _, err := BenchmarkKDF(KDFArgon2d, 0, 0, 0); err == nil {
+		t.Error("BenchmarkKDF() accepted a target of zero")
+	}
+}
+
+func TestSetCredentials(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "test.kdbx")
+	db, err := Create(path, Credentials{Password: []byte("old")}, CreateOptions{
+		Iterations: 2, Memory: 8 * 1024 * 1024, Parallelism: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := db.SetCredentials(Credentials{}); err == nil {
+		t.Error("SetCredentials() accepted a database with nothing to unlock it")
+	}
+	if err := db.SetCredentials(Credentials{Password: []byte("new")}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Save(); err != nil {
+		t.Fatalf("Save() = %v", err)
+	}
+
+	if _, err := Open(path, Credentials{Password: []byte("new")}); err != nil {
+		t.Errorf("the new passphrase does not open the database: %v", err)
+	}
+	if _, err := Open(path, Credentials{Password: []byte("old")}); err == nil {
+		t.Error("the old passphrase still opens the database")
+	}
+}
+
+func TestUpgradeKeepsAttachments(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "test.kdbx")
+	db, err := Create(path, Credentials{Password: []byte("pw")}, CreateOptions{
+		Version: KDBX31, Iterations: 1000,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	root, err := db.Root()
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry, err := root.AddEntry("Example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry.SetField(FieldPassword, "s3cret")
+	if err := entry.AddAttachment("note.txt", []byte("attached")); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Save(); err != nil {
+		t.Fatal(err)
+	}
+
+	db, err = Open(path, Credentials{Password: []byte("pw")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Upgrade(KDBX41); err != nil {
+		t.Fatalf("Upgrade() = %v", err)
+	}
+	if err := db.Save(); err != nil {
+		t.Fatalf("Save() after upgrading = %v", err)
+	}
+
+	db, err = Open(path, Credentials{Password: []byte("pw")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := db.Version(), KDBX41; got != want {
+		t.Errorf("Version() = %q, want %q", got, want)
+	}
+	entry, err = db.Entry("Example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := entry.Password(), "s3cret"; got != want {
+		t.Errorf("password = %q, want %q", got, want)
+	}
+	content, err := entry.Attachment("note.txt")
+	if err != nil {
+		t.Fatalf("the attachment did not survive the upgrade: %v", err)
+	}
+	if got, want := string(content), "attached"; got != want {
+		t.Errorf("attachment = %q, want %q", got, want)
+	}
+
+	assertKeePassXCOpensEntry(t, path, "pw", "Example", "s3cret")
+}
+
+func assertKeePassXCOpensEntry(t *testing.T, path, pass, entry, wantPassword string) {
+	t.Helper()
+
+	bin, err := exec.LookPath("keepassxc-cli")
+	if err != nil {
+		t.Skip("keepassxc-cli not installed; skipping cross-check")
+	}
+	cmd := exec.Command(bin, "show", "-q", "-a", "Password", path, entry)
+	cmd.Stdin = strings.NewReader(pass + "\n")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("keepassxc-cli could not read the database: %v\n%s", err, out)
+	}
+	if got := strings.TrimSpace(string(out)); got != wantPassword {
+		t.Errorf("keepassxc-cli read %q, want %q", got, wantPassword)
 	}
 }
