@@ -673,13 +673,18 @@ func TestRestoringSomethingNotInTheBin(t *testing.T) {
 func TestGeneratingWithoutAnEntry(t *testing.T) {
 	m := newTestModel(t)
 
-	next, cmd := m.Update(tea.KeyMsg{Type: tea.KeyCtrlG})
-	m = drain(t, next, cmd)
+	// Whether the copy itself works depends on the machine having a clipboard
+	// tool, so what is checked here is that a password is produced at all and
+	// that a policy it cannot satisfy is reported.
+	if cmd := m.generateAndCopy(); cmd == nil {
+		t.Fatal("generating produced nothing to do")
+	}
 
-	// Without a clipboard tool there is nothing to copy to, so either outcome
-	// is fine as long as it says what happened.
-	if m.status.text == "" {
-		t.Error("generating said nothing at all")
+	m.options.Generator = genpass.Options{Length: -1}
+	msg := m.generateAndCopy()()
+	fail, ok := msg.(statusMsg)
+	if !ok || fail.kind != statusBad {
+		t.Fatalf("an impossible password policy produced %#v, want a complaint", msg)
 	}
 }
 
