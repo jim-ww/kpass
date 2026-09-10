@@ -16,6 +16,19 @@ func (m browseModel) Update(msg tea.Msg) (browseModel, tea.Cmd) {
 		m.status = statusMsg{}
 		return m, nil
 
+	case staleMsg:
+		m.overlay = newConfirm(m.theme,
+			"This database changed on disk since it was opened.",
+			"Something else wrote to it. Reopen it, losing the change just made here?",
+			m.reload())
+		return m, nil
+
+	case reloadedMsg:
+		m.db = msg.db
+		m.rebuildGroups()
+		m.rebuildEntries()
+		return m, status(statusInfo, "reopened %s", msg.db.Path())
+
 	case savedMsg:
 		m.rebuildGroups()
 		m.rebuildEntries()

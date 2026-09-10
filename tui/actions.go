@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -155,10 +156,40 @@ func (m browseModel) save(what string) tea.Cmd {
 	}
 
 	return func() tea.Msg {
-		if err := saver(db); err != nil {
+		err := saver(db)
+		switch {
+		case err == nil:
+			return savedMsg{what: what}
+		case errors.Is(err, kdbx.ErrModifiedOnDisk):
+			// Something else wrote to the file. Overwriting it would throw
+			// away their work, so the choice belongs to the user.
+			return staleMsg{}
+		default:
 			return statusMsg{text: err.Error(), kind: statusBad, until: time.Now().Add(10 * time.Second)}
 		}
-		return savedMsg{what: what}
+	}
+}
+
+// staleMsg reports that the file changed underneath, which is the one save
+// failure with something to decide.
+type staleMsg struct{}
+
+// reloadedMsg carries a freshly opened database back into the browser.
+type reloadedMsg struct{ db *kdbx.DB }
+
+// reload opens the database again, discarding whatever was in memory.
+func (m browseModel) reload() tea.Cmd {
+	open := m.options.Reload
+	if open == nil {
+		return status(statusBad, "kpgo cannot reopen this database without asking for the passphrase again")
+	}
+
+	return func() tea.Msg {
+		db, err := open()
+		if err != nil {
+			return statusMsg{text: err.Error(), kind: statusBad, until: time.Now().Add(10 * time.Second)}
+		}
+		return reloadedMsg{db: db}
 	}
 }
 

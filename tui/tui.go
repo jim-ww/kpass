@@ -30,6 +30,10 @@ type Options struct {
 	NoPassphrase bool
 	// Save writes changes back.
 	Save func(*kdbx.DB) error
+	// Reload opens the database again, for when something else has written to
+	// it since. Nil means it cannot be reopened without asking for a
+	// passphrase, and the interface says so instead of offering.
+	Reload func() (*kdbx.DB, error)
 	// Lock forgets the keys, for the lock command.
 	Lock func() error
 

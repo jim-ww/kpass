@@ -132,3 +132,14 @@ func (s *session) lockAgent() error {
 	}
 	return s.agent.Lock()
 }
+
+// reload returns a function that opens the database again without asking for
+// anything, which only works while the agent holds the keys.
+func (s *session) reload(path string) func() (*kdbx.DB, error) {
+	return func() (*kdbx.DB, error) {
+		if !s.heldByAgent(path) {
+			return nil, fmt.Errorf("the agent no longer holds the keys to %s", path)
+		}
+		return s.open()
+	}
+}

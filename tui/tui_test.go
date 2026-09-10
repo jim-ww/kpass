@@ -949,3 +949,63 @@ func TestEntryPaneShowsEverything(t *testing.T) {
 		}
 	}
 }
+
+// TestSavingAfterSomethingElseWroteAsks is the one save failure with a decision
+// in it: overwriting would throw away another program's work.
+func TestSavingAfterSomethingElseWroteAsks(t *testing.T) {
+	db := newTestDB(t)
+	reloaded := 0
+
+	m := newBrowse(Options{
+		Path: db.Path(),
+		DB:   db,
+		Save: func(*kdbx.DB) error { return kdbx.ErrModifiedOnDisk },
+		Reload: func() (*kdbx.DB, error) {
+			reloaded++
+			return kdbx.Open(db.Path(), kdbx.Credentials{Password: []byte("pw")})
+		},
+	}, newTheme(), defaultKeys(), db)
+	m = m.resize(120, 32)
+
+	m = press(t, m, "tab", "e")
+	m = m.submitForm(t)
+
+	confirm, ok := m.overlay.(*confirmOverlay)
+	if !ok {
+		t.Fatalf("overlay = %T, want a confirmation", m.overlay)
+	}
+	if !strings.Contains(confirm.question, "changed on disk") {
+		t.Errorf("the question is %q, want it to say what happened", confirm.question)
+	}
+
+	next, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("y")})
+	m = drain(t, next, cmd)
+
+	if reloaded != 1 {
+		t.Errorf("the database was reopened %d times, want once", reloaded)
+	}
+	if !strings.Contains(m.status.text, "reopened") {
+		t.Errorf("status = %q, want it to say the database was reopened", m.status.text)
+	}
+}
+
+func TestReloadingWithoutAWayBackIn(t *testing.T) {
+	db := newTestDB(t)
+
+	m := newBrowse(Options{
+		Path: db.Path(),
+		DB:   db,
+		Save: func(*kdbx.DB) error { return kdbx.ErrModifiedOnDisk },
+	}, newTheme(), defaultKeys(), db)
+	m = m.resize(120, 32)
+
+	m = press(t, m, "tab", "e")
+	m = m.submitForm(t)
+
+	next, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("y")})
+	m = drain(t, next, cmd)
+
+	if m.status.kind != statusBad {
+		t.Errorf("status = %q, want it to say why it cannot reopen", m.status.text)
+	}
+}
