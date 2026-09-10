@@ -380,3 +380,34 @@ func TestSavesAreSerialised(t *testing.T) {
 		t.Fatalf("the database is not readable after concurrent writes: %v", err)
 	}
 }
+
+// TestSavingAfterTheFileIsDeleted covers the case where the database in memory
+// is the only copy left: saving has to bring it back rather than refuse.
+func TestSavingAfterTheFileIsDeleted(t *testing.T) {
+	db := openFixture(t)
+
+	entry, err := db.Entry("Work/Example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry.SetField(FieldPassword, "still here")
+
+	if err := os.Remove(db.Path()); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Save(); err != nil {
+		t.Fatalf("Save() after the file was deleted = %v", err)
+	}
+
+	reopened, err := Open(db.Path(), creds())
+	if err != nil {
+		t.Fatalf("the database was not written back: %v", err)
+	}
+	entry, err = reopened.Entry("Work/Example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := entry.Password(), "still here"; got != want {
+		t.Errorf("password = %q, want %q", got, want)
+	}
+}

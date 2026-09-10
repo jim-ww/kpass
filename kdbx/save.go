@@ -76,10 +76,14 @@ func (db *DB) Save(opts ...SaveOption) (err error) {
 	defer unlock()
 
 	current, err := readState(db.path)
-	if err != nil {
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		// The file has been deleted since it was opened. What is in memory is
+		// the only copy left, so writing it back is the whole point.
+		current = statedFile{mode: 0o600}
+	case err != nil:
 		return err
-	}
-	if !current.equal(db.opened) {
+	case !current.equal(db.opened):
 		return ErrModifiedOnDisk
 	}
 
@@ -180,6 +184,11 @@ func (db *DB) verify(enc encoded) error {
 // backups beyond the configured count.
 func (db *DB) backup(cfg saveConfig) error {
 	data, err := os.ReadFile(db.path)
+	if errors.Is(err, fs.ErrNotExist) {
+		// Nothing to back up: the file is gone, and this save is what brings
+		// it back.
+		return nil
+	}
 	if err != nil {
 		return fmt.Errorf("reading %s for backup: %w", db.path, err)
 	}
