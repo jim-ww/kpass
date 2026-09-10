@@ -42,6 +42,9 @@ func (m browseModel) changeKey(msg tea.KeyMsg) (browseModel, tea.Cmd, bool) {
 	case key.Matches(msg, k.History):
 		next, cmd := m.startHistory()
 		return next, cmd, true
+	case key.Matches(msg, k.Attach):
+		next, cmd := m.startAttach()
+		return next, cmd, true
 	case key.Matches(msg, k.Export):
 		next, cmd := m.startExport()
 		return next, cmd, true

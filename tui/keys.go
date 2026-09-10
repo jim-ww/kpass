@@ -33,6 +33,7 @@ type keymap struct {
 	Move     key.Binding
 	History  key.Binding
 	Export   key.Binding
+	Attach   key.Binding
 	Add      key.Binding
 	Edit     key.Binding
 	Delete   key.Binding
@@ -40,6 +41,7 @@ type keymap struct {
 	Rename   key.Binding
 	Generate key.Binding
 
+	Info key.Binding
 	Lock key.Binding
 	Help key.Binding
 	Quit key.Binding
@@ -74,6 +76,7 @@ func defaultKeys() keymap {
 		Move:     key.NewBinding(key.WithKeys("m"), key.WithHelp("m", "move to another group")),
 		History:  key.NewBinding(key.WithKeys("H"), key.WithHelp("H", "previous versions")),
 		Export:   key.NewBinding(key.WithKeys("x"), key.WithHelp("x", "write out an attachment")),
+		Attach:   key.NewBinding(key.WithKeys("A"), key.WithHelp("A", "attach a file")),
 		Add:      key.NewBinding(key.WithKeys("a"), key.WithHelp("a", "add entry")),
 		Edit:     key.NewBinding(key.WithKeys("e"), key.WithHelp("e", "edit")),
 		Delete:   key.NewBinding(key.WithKeys("d", "delete"), key.WithHelp("d", "delete")),
@@ -81,6 +84,7 @@ func defaultKeys() keymap {
 		Rename:   key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "rename group")),
 		Generate: key.NewBinding(key.WithKeys("ctrl+g"), key.WithHelp("ctrl+g", "generate password")),
 
+		Info: key.NewBinding(key.WithKeys("i"), key.WithHelp("i", "about this database")),
 		Lock: key.NewBinding(key.WithKeys("ctrl+l"), key.WithHelp("ctrl+l", "lock")),
 		Help: key.NewBinding(key.WithKeys("?"), key.WithHelp("?", "help")),
 		Quit: key.NewBinding(key.WithKeys("q", "ctrl+c"), key.WithHelp("q", "quit")),

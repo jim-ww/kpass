@@ -41,5 +41,5 @@ integration. No cgo anywhere, so cross-compilation stays trivial.
 - [x] add, edit, delete, move, new group, rename, restore from the bin
 - [x] previous versions, writing out attachments, generating passwords
 - [x] mouse throughout, and a layout that survives any terminal size
-- [ ] attachments: adding one from the interface
-- [ ] the database settings and the audit report
+- [x] attachments: adding one from the interface
+- [x] the database description and the audit report

@@ -81,6 +81,10 @@ func (m browseModel) handleKey(msg tea.KeyMsg) (browseModel, tea.Cmd) {
 		m.overlay = newHelpOverlay(m.theme, k)
 		return m, nil
 
+	case key.Matches(msg, k.Info):
+		m.overlay = newInfoOverlay(m.theme, m.db)
+		return m, nil
+
 	case key.Matches(msg, k.Lock):
 		return m, func() tea.Msg { return lockedMsg{} }
 

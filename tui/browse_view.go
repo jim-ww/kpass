@@ -193,17 +193,20 @@ func (m browseModel) viewGroups(width, height int) string {
 			label = fmt.Sprintf("%s%s", marker, displayRootName(row.group))
 		}
 
-		line := label
-		if entries > 0 {
-			line = fmt.Sprintf("%s %s", label, t.dim.Render(fmt.Sprintf("%d", entries)))
-		}
-
 		style := t.row
+		active := false
 		if i == m.groupIndex {
 			style = t.rowSelected
 			if m.focus == paneGroups {
-				style = t.rowActive
+				style, active = t.rowActive, true
 			}
+		}
+
+		// A dimmed detail is unreadable on a highlighted row, so the row that
+		// is selected carries its detail in the same colour as its label.
+		line := label
+		if entries > 0 {
+			line = fmt.Sprintf("%s %s", label, dimUnless(t, active, fmt.Sprintf("%d", entries)))
 		}
 		lines = append(lines, zone.Mark(fmt.Sprintf("group-%d", i), style.Render(padTo(line, max(width-4, 1)))))
 	}
@@ -254,19 +257,23 @@ func (m browseModel) viewEntries(width, height int) string {
 			label = entry.Path()
 		}
 
-		suffix := ""
-		if username := entry.Username(); username != "" {
-			suffix = t.dim.Render("  " + username)
-		}
-		if entry.Expired() {
-			suffix = t.warn.Render("  expired")
-		}
-
 		style := t.row
+		active := false
 		if i == m.entryIndex {
 			style = t.rowSelected
 			if m.focus == paneEntries {
-				style = t.rowActive
+				style, active = t.rowActive, true
+			}
+		}
+
+		suffix := ""
+		if username := entry.Username(); username != "" {
+			suffix = dimUnless(t, active, "  "+username)
+		}
+		if entry.Expired() {
+			suffix = "  expired"
+			if !active {
+				suffix = t.warn.Render(suffix)
 			}
 		}
 
@@ -378,4 +385,13 @@ func (m browseModel) detailLines(entry *kdbx.Entry, width int) []string {
 	lines = append(lines, t.dim.Render("Changed "+entry.Modified().Local().Format("2006-01-02 15:04")))
 
 	return lines
+}
+
+// dimUnless renders a detail quietly, except on a highlighted row where quiet
+// means unreadable.
+func dimUnless(t theme, active bool, text string) string {
+	if active {
+		return text
+	}
+	return t.dim.Render(text)
 }

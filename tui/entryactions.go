@@ -218,3 +218,64 @@ func reverse[T any](items []T) {
 		items[i], items[j] = items[j], items[i]
 	}
 }
+
+// startAttach adds a file to the selected entry. The path is typed rather than
+// browsed: a file browser inside a password manager is a second program, and
+// the shell already has one.
+func (m browseModel) startAttach() (browseModel, tea.Cmd) {
+	entry := m.currentEntry()
+	if entry == nil {
+		return m, status(statusBad, "no entry selected")
+	}
+	if m.options.Save == nil {
+		return m, status(statusBad, "this database is open for reading only")
+	}
+
+	path := entry.Path()
+	m.overlay = newForm(m.theme, "Attach a file to "+entry.Title(), m.options.Generator,
+		[]formField{
+			newFormField("file", "File", "", false, true),
+			newFormField("name", "Name in the entry (optional)", "", false, false),
+		},
+		func(values map[string]string) tea.Cmd {
+			return m.attach(path, values["file"], values["name"])
+		})
+	return m, nil
+}
+
+func (m browseModel) attach(entryPath, file, name string) tea.Cmd {
+	file = expandTilde(strings.TrimSpace(file))
+
+	content, err := os.ReadFile(file)
+	if err != nil {
+		return status(statusBad, "%v", err)
+	}
+	if name = strings.TrimSpace(name); name == "" {
+		name = filepath.Base(file)
+	}
+
+	entry, err := m.db.Entry(entryPath)
+	if err != nil {
+		return status(statusBad, "%v", err)
+	}
+	if err := entry.AddAttachment(name, content); err != nil {
+		return status(statusBad, "%v", err)
+	}
+	return m.save(fmt.Sprintf("attached %s to %s", name, entry.Path()))
+}
+
+// expandTilde turns a leading ~ into the home directory, which is how a path
+// gets typed rather than how it is stored.
+func expandTilde(path string) string {
+	if path != "~" && !strings.HasPrefix(path, "~/") {
+		return path
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return path
+	}
+	if path == "~" {
+		return home
+	}
+	return filepath.Join(home, path[2:])
+}

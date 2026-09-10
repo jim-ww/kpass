@@ -682,3 +682,77 @@ func TestGeneratingWithoutAnEntry(t *testing.T) {
 		t.Error("generating said nothing at all")
 	}
 }
+
+func TestAboutTheDatabase(t *testing.T) {
+	m := newTestModel(t)
+	m = press(t, m, "i")
+
+	if m.overlay == nil {
+		t.Fatal("the description did not open")
+	}
+	view := m.View()
+	for _, want := range []string{"Database", "KDBX 4.1", "aes256", "Passwords worth changing"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("the description is missing %q:\n%s", want, view)
+		}
+	}
+	if strings.Contains(view, "gh-secret") {
+		t.Errorf("the description printed a password:\n%s", view)
+	}
+
+	m = press(t, m, "q")
+	if m.overlay != nil {
+		t.Error("the description did not close")
+	}
+}
+
+func TestAttachingAFile(t *testing.T) {
+	m := newTestModel(t)
+	m = press(t, m, "tab")
+
+	file := filepath.Join(t.TempDir(), "key.pem")
+	if err := os.WriteFile(file, []byte("file contents"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	title := m.currentEntry().Path()
+	next, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("A")})
+	m = drain(t, next, cmd)
+
+	form, ok := m.overlay.(*formOverlay)
+	if !ok {
+		t.Fatalf("overlay = %T, want a form", m.overlay)
+	}
+	form.fields[0].input.SetValue(file)
+	m.overlay = form
+	m = m.submitForm(t)
+
+	entry, err := m.db.Entry(title)
+	if err != nil {
+		t.Fatal(err)
+	}
+	content, err := entry.Attachment("key.pem")
+	if err != nil {
+		t.Fatalf("the file was not attached: %v", err)
+	}
+	if string(content) != "file contents" {
+		t.Errorf("attachment = %q", content)
+	}
+}
+
+func TestAttachingAMissingFile(t *testing.T) {
+	m := newTestModel(t)
+	m = press(t, m, "tab")
+
+	next, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("A")})
+	m = drain(t, next, cmd)
+
+	form := m.overlay.(*formOverlay)
+	form.fields[0].input.SetValue(filepath.Join(t.TempDir(), "not-there"))
+	m.overlay = form
+	m = m.submitForm(t)
+
+	if m.status.kind != statusBad {
+		t.Errorf("attaching a file that is not there said %q", m.status.text)
+	}
+}

@@ -198,13 +198,14 @@ func (db *DB) Cipher() Cipher {
 // settings, in a form fit for display.
 func (db *DB) KDF() (KDF, string) {
 	if !db.header.isKDBX4() {
-		return KDFAES, fmt.Sprintf("%d rounds", db.header.transformRounds)
+		return KDFAES, plural(int(db.header.transformRounds), "round")
 	}
 	p := db.header.kdf
 	if p.kind == KDFAES {
-		return p.kind, fmt.Sprintf("%d rounds", p.iterations)
+		return p.kind, plural(int(p.iterations), "round")
 	}
-	return p.kind, fmt.Sprintf("%d iterations, %d MiB, %d threads", p.iterations, p.memory/(1024*1024), p.parallelism)
+	return p.kind, fmt.Sprintf("%s, %d MiB, %s",
+		plural(int(p.iterations), "iteration"), p.memory/(1024*1024), plural(int(p.parallelism), "thread"))
 }
 
 // checkFidelity re-encodes the parsed model and compares it against the XML
@@ -244,4 +245,12 @@ func xmlSection(raw []byte) []byte {
 		return raw[i:]
 	}
 	return raw
+}
+
+// plural renders a count with its unit, in the right number.
+func plural(n int, unit string) string {
+	if n == 1 {
+		return fmt.Sprintf("%d %s", n, unit)
+	}
+	return fmt.Sprintf("%d %ss", n, unit)
 }
