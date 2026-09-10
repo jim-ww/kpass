@@ -40,7 +40,8 @@ kpgo show Work/Example
 kpgo clip Work/Example
 ```
 
-Set the database once in `~/.config/kpgo/config.yaml` instead of exporting it:
+Set the database once in `~/.config/kpgo/config.yaml` instead of exporting it —
+`kpgo config --example` prints a file to start from:
 
 ```yaml
 database: ~/passwords.kdbx
@@ -101,6 +102,17 @@ kpgo ui
 Groups on the left, entries in the middle, the entry on the right, and a search
 that covers the whole database. Press `?` for the keys.
 
+| | |
+|---|---|
+| `↑ ↓` `← →` `tab` | move about; `enter` opens, or copies the value under the cursor |
+| `c` `u` `U` `o` | copy the password, username, URL, one-time password |
+| `T` | type it into another window |
+| `s` `S` `/` | reveal, sort, search |
+| `a` `e` `d` `m` | add, edit, delete, move |
+| `H` `A` `x` | previous versions, attach a file, write one out |
+| `n` `r` `R` | new group, rename, take out of the recycle bin |
+| `i` `ctrl+l` `q` | about this database, lock, quit |
+
 Everything is clickable as well: groups fold, entries open, and a value in the
 entry pane copies itself. Copying clears the clipboard on the same timeout the
 `clip` command uses.
@@ -109,8 +121,12 @@ entry pane copies itself. Copying clears the clipboard on the same timeout the
 
 `kpgo agent` holds the keys to a database in one process, so a passphrase is
 typed once instead of once per command — and the deliberately slow key
-derivation is paid for once too. Commands find it on their own; everything works
-the same with no agent running, just with more typing.
+derivation is paid for once too. It also remembers the round-trip check for a
+file that has not changed, which is most of what opening a large database costs:
+a two thousand entry database goes from 440ms a command to 140ms.
+
+Commands find the agent on their own; everything works the same with none
+running, just with more typing.
 
 ```sh
 kpgo agent &          # or run it under your service manager
@@ -120,6 +136,24 @@ kpgo agent lock       # forget everything now
 
 It forgets everything after 15 minutes with nothing happening. Set
 `agent.timeout` to change that, or `0` to keep the keys until it stops.
+
+Under systemd, as a user service in `~/.config/systemd/user/kpgo-agent.service`:
+
+```ini
+[Unit]
+Description=kpgo key agent
+
+[Service]
+ExecStart=%h/go/bin/kpgo agent --quiet
+Restart=on-failure
+
+[Install]
+WantedBy=default.target
+```
+
+```sh
+systemctl --user enable --now kpgo-agent
+```
 
 ## Browser integration
 

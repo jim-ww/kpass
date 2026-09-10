@@ -629,3 +629,29 @@ func TestAttachmentExportNeedsAName(t *testing.T) {
 		t.Error("export without a name or --all was accepted")
 	}
 }
+
+func TestConfigExample(t *testing.T) {
+	out, _, err := runNoDB(t, "config", "--example")
+	if err != nil {
+		t.Fatalf("config --example = %v", err)
+	}
+	for _, want := range []string{"database:", "backup-count:", "generate:", "agent:"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the example is missing %q:\n%s", want, out)
+		}
+	}
+
+	// It has to be a configuration file kpgo actually reads.
+	isolate(t)
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(path, []byte(out), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	shown, _, err := runNoDB(t, "--config", path, "config")
+	if err != nil {
+		t.Fatalf("the example is not a usable configuration: %v", err)
+	}
+	if !strings.Contains(shown, "backup-count") {
+		t.Errorf("the example was not read back:\n%s", shown)
+	}
+}

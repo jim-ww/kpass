@@ -1,7 +1,7 @@
 package cmd
 
 import (
-	"fmt"
+	"errors"
 	"time"
 
 	"github.com/jim/kpgo/tui"
@@ -28,7 +28,7 @@ and unfold, entries open, and a value in the entry pane copies itself.`,
 
 			configured := v.GetString(keyDatabase)
 			if configured == "" {
-				return fmt.Errorf("no database given: use --database, KPGO_DATABASE, or the configuration file")
+				return errors.New("no database given.\n\nSet it with --database, with KPGO_DATABASE, or by putting\n\n    database: ~/passwords.kdbx\n\nin the configuration file. To make one: kpgo db create ~/passwords.kdbx")
 			}
 			path, err := absolutePath(configured)
 			if err != nil {

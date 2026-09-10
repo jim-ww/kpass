@@ -43,3 +43,11 @@ integration. No cgo anywhere, so cross-compilation stays trivial.
 - [x] mouse throughout, and a layout that survives any terminal size
 - [x] attachments: adding one from the interface
 - [x] the database description and the audit report
+
+## Known gaps
+
+- YubiKey challenge-response is not supported: it needs USB HID access, which
+  in Go means cgo, which this project does without.
+- The browser protocol is implemented from the extension's side of the wire and
+  tested against a client written here. It still needs trying against the real
+  keepassxc-browser on a machine with a browser.

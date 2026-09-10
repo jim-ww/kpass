@@ -32,7 +32,7 @@ func newSession(cmd *cobra.Command, v *viper.Viper) *session {
 func (s *session) open() (*kdbx.DB, error) {
 	configured := s.v.GetString(keyDatabase)
 	if configured == "" {
-		return nil, errors.New("no database given: use --database, KPGO_DATABASE, or the configuration file")
+		return nil, errors.New("no database given.\n\nSet it with --database, with KPGO_DATABASE, or by putting\n\n    database: ~/passwords.kdbx\n\nin the configuration file. To make one: kpgo db create ~/passwords.kdbx")
 	}
 	// The agent keys databases by path, so the same database reached two ways
 	// has to resolve to the same name.
