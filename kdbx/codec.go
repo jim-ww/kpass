@@ -32,7 +32,7 @@ const (
 // This is kpgo's own implementation rather than the one that comes with
 // gokeepasslib, which supports only the Argon2d variant of the key derivation
 // function and so cannot open a database KeePassXC created with Argon2id.
-func decodeFile(data []byte, composite []byte) (*gokeepasslib.Database, *header, error) {
+func decodeFile(data []byte, k *keyring) (*gokeepasslib.Database, *header, error) {
 	h, headerLen, err := readHeader(data)
 	if err != nil {
 		return nil, nil, err
@@ -42,7 +42,7 @@ func decodeFile(data []byte, composite []byte) (*gokeepasslib.Database, *header,
 	var payload []byte
 
 	if h.isKDBX4() {
-		derived, err := h.kdf.derive(composite)
+		derived, err := k.derive(h)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -73,7 +73,7 @@ func decodeFile(data []byte, composite []byte) (*gokeepasslib.Database, *header,
 			return nil, nil, err
 		}
 	} else {
-		derived, err := aesKDF(composite, h.transformSeed, h.transformRounds)
+		derived, err := k.derive(h)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -129,18 +129,13 @@ func decodeFile(data []byte, composite []byte) (*gokeepasslib.Database, *header,
 // order they are locked in has to match the order they appear in the XML, and
 // that is the caller's business because it also has to be able to unlock them
 // again afterwards.
-func encodeFile(raw *gokeepasslib.Database, h *header, composite []byte) ([]byte, []byte, error) {
-	var err error
-	var derived []byte
+func encodeFile(raw *gokeepasslib.Database, h *header, k *keyring) ([]byte, []byte, error) {
+	derived, err := k.derive(h)
+	if err != nil {
+		return nil, nil, err
+	}
 	if h.isKDBX4() {
-		if derived, err = h.kdf.derive(composite); err != nil {
-			return nil, nil, err
-		}
 		raw.Content.Meta.HeaderHash = ""
-	} else {
-		if derived, err = aesKDF(composite, h.transformSeed, h.transformRounds); err != nil {
-			return nil, nil, err
-		}
 	}
 
 	rawHeader := h.marshal()

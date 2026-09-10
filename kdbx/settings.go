@@ -43,7 +43,10 @@ func (db *DB) SetCredentials(creds Credentials) error {
 	if err != nil {
 		return err
 	}
-	db.composite = composite
+	db.keys.composite = composite
+	if db.keys.keys != nil {
+		db.keys.keys.PutComposite(db.path, composite)
+	}
 	db.raw.Content.Meta.MasterKeyChanged = ptr(w.Now())
 	return nil
 }

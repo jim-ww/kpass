@@ -132,7 +132,7 @@ func (db *DB) encode() (encoded, error) {
 		return encoded{}, fmt.Errorf("preparing database for encoding: %w", err)
 	}
 
-	file, content, encodeErr := encodeFile(db.raw, db.header, db.composite)
+	file, content, encodeErr := encodeFile(db.raw, db.header, db.keys)
 
 	if err := db.raw.UnlockProtectedEntries(); err != nil {
 		return encoded{}, fmt.Errorf("restoring in-memory database after encoding: %w", err)
@@ -147,7 +147,7 @@ func (db *DB) encode() (encoded, error) {
 // compares the result against what was meant to be written. It is the last
 // checkpoint before the original file is touched.
 func (db *DB) verify(enc encoded) error {
-	check, _, err := decodeFile(enc.bytes, db.composite)
+	check, _, err := decodeFile(enc.bytes, db.keys)
 	if err != nil {
 		return fmt.Errorf("verifying encoded database: it does not decrypt: %w", err)
 	}

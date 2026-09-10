@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/jim/kpgo/agent"
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 )
@@ -99,6 +100,7 @@ or the "database" key of the configuration file, in that order.`,
 		newImportCmd(v),
 		newMergeCmd(v),
 		newAnalyzeCmd(v),
+		newAgentCmd(v),
 	)
 	return root
 }
@@ -129,6 +131,9 @@ func initConfig(v *viper.Viper, cmd *cobra.Command) error {
 	v.SetDefault(keyNoPassword, false)
 	v.SetDefault(keyBackupCount, kdbxDefaultBackupCount)
 	v.SetDefault(keyBackupDir, "")
+	v.SetDefault(key(prefixAgent, "enabled"), true)
+	v.SetDefault(key(prefixAgent, "socket"), "")
+	v.SetDefault(key(prefixAgent, "timeout"), agent.DefaultTimeout)
 
 	v.SetEnvPrefix("KPGO")
 	v.SetEnvKeyReplacer(strings.NewReplacer("-", "_", ".", "_"))
@@ -141,11 +146,10 @@ func initConfig(v *viper.Viper, cmd *cobra.Command) error {
 		}
 	}
 
-	// Only flags the invoked command actually has are bound, so two commands
-	// cannot fight over the same key.
-	if err := v.BindPFlags(cmd.Flags()); err != nil {
-		return fmt.Errorf("binding flags: %w", err)
-	}
+	// Only the global flags become configuration keys of their own. A
+	// command's own flags are bound under a prefix by whoever reads them, so
+	// that a flag named after a configuration section — --generate alongside
+	// the generate settings — cannot shadow it.
 	return v.BindPFlags(cmd.Root().PersistentFlags())
 }
 

@@ -28,7 +28,7 @@ integration. No cgo anywhere, so cross-compilation stays trivial.
 
 ## Beyond parity
 
-- [ ] daemon holding the unlocked database, with a control socket
+- [x] key agent: holds composite and derived keys, auto-locks when idle, single instance
 - [ ] browser integration: kpxc protocol, native messaging proxy, associations
 - [ ] SSH agent
 

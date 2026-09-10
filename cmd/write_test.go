@@ -406,3 +406,39 @@ func TestHistoryShow(t *testing.T) {
 		t.Error("showing a version that does not exist was accepted")
 	}
 }
+
+// TestAddGeneratesWithConfiguredLength is a regression test for a flag shadowing
+// a configuration section: --generate and the generate settings share a name,
+// and binding the flag as a key of its own hid generate.length behind it.
+func TestAddGeneratesWithConfiguredLength(t *testing.T) {
+	db := writable(t)
+
+	out, _, err := runInput(t, db, "", "add", "Personal/Bank", "-g")
+	if err != nil {
+		t.Fatalf("add -g = %v", err)
+	}
+	if got := len(strings.TrimSpace(out)); got != 24 {
+		t.Errorf("generated a %d character password, want the default 24", got)
+	}
+}
+
+func TestEditGeneratesNewPassword(t *testing.T) {
+	db := writable(t)
+
+	out, _, err := runInput(t, db, "", "edit", "Work/Example", "-g", "-L", "40")
+	if err != nil {
+		t.Fatalf("edit -g = %v", err)
+	}
+	generated := strings.TrimSpace(out)
+	if len(generated) != 40 {
+		t.Fatalf("generated a %d character password, want 40", len(generated))
+	}
+
+	stored, err := run(t, db, "show", "-a", "Password", "Work/Example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.TrimSpace(stored) != generated {
+		t.Errorf("stored %q, want the generated %q", strings.TrimSpace(stored), generated)
+	}
+}

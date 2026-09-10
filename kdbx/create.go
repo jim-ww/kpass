@@ -50,7 +50,12 @@ type CreateOptions struct {
 //
 // The file is never created over an existing one: a database is not something
 // to replace by accident.
-func Create(path string, creds Credentials, o CreateOptions) (*DB, error) {
+func Create(path string, creds Credentials, o CreateOptions, opts ...OpenOption) (*DB, error) {
+	var cfg openConfig
+	for _, opt := range opts {
+		opt(&cfg)
+	}
+
 	if len(creds.Password) == 0 && creds.KeyFile == "" {
 		return nil, fmt.Errorf("a database needs a passphrase, a key file, or both")
 	}
@@ -83,7 +88,7 @@ func Create(path string, creds Credentials, o CreateOptions) (*DB, error) {
 		raw.Header.FileHeaders.ProtectedStreamKey = key
 	}
 
-	db := &DB{path: path, composite: composite, raw: raw, header: h}
+	db := &DB{path: path, keys: &keyring{path: path, composite: composite, keys: cfg.keys}, raw: raw, header: h}
 
 	enc, err := db.encode()
 	if err != nil {
@@ -102,7 +107,7 @@ func Create(path string, creds Credentials, o CreateOptions) (*DB, error) {
 	// Reopening is the honest way to hand back a database: it proves the file
 	// on disk is readable with the credentials just used, and leaves the caller
 	// with the same state any other open would give.
-	return Open(path, creds)
+	return Open(path, creds, opts...)
 }
 
 func newHeader(o CreateOptions) (*header, error) {

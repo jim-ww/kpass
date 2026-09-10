@@ -57,18 +57,24 @@ func (s fileState) equal(o fileState) bool {
 // owns exactly one and serialises access to it.
 type DB struct {
 	path string
-	// composite is the hashed combination of the credentials. Keeping it
-	// rather than the passphrase means the passphrase can be wiped as soon as
-	// the database is open, while writes still work.
-	composite []byte
-	raw       *gokeepasslib.Database
-	header    *header
-	opened    fileState
-	fidelity  Fidelity
+	// keys holds the composite key rather than the passphrase, so the
+	// passphrase can be wiped as soon as the database is open while writes
+	// still work, and remembers derived keys so the slow key derivation is not
+	// repeated for the same file.
+	keys     *keyring
+	raw      *gokeepasslib.Database
+	header   *header
+	opened   fileState
+	fidelity Fidelity
 }
 
 // Open reads and decrypts the database at path.
-func Open(path string, creds Credentials) (*DB, error) {
+func Open(path string, creds Credentials, opts ...OpenOption) (*DB, error) {
+	var cfg openConfig
+	for _, opt := range opts {
+		opt(&cfg)
+	}
+
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("reading %s: %w", path, err)
@@ -78,12 +84,21 @@ func Open(path string, creds Credentials) (*DB, error) {
 		return nil, fmt.Errorf("stating %s: %w", path, err)
 	}
 
-	composite, err := creds.composite()
-	if err != nil {
-		return nil, err
+	// A key store that already holds this database's composite key makes the
+	// credentials unnecessary, which is what lets a second command run without
+	// asking for a passphrase again.
+	var composite []byte
+	if cfg.keys != nil {
+		composite, _ = cfg.keys.Composite(path)
+	}
+	if composite == nil {
+		if composite, err = creds.composite(); err != nil {
+			return nil, err
+		}
 	}
 
-	raw, h, err := decodeFile(data, composite)
+	keys := &keyring{path: path, composite: composite, keys: cfg.keys}
+	raw, h, err := decodeFile(data, keys)
 	if err != nil {
 		if errors.Is(err, ErrWrongCredentials) {
 			return nil, err
@@ -103,13 +118,17 @@ func Open(path string, creds Credentials) (*DB, error) {
 		return nil, fmt.Errorf("decrypting protected values: %w", err)
 	}
 
+	if cfg.keys != nil {
+		cfg.keys.PutComposite(path, composite)
+	}
+
 	return &DB{
-		path:      path,
-		composite: composite,
-		raw:       raw,
-		header:    h,
-		opened:    fileState{size: info.Size(), sum: sha256.Sum256(data)},
-		fidelity:  fidelity,
+		path:     path,
+		keys:     keys,
+		raw:      raw,
+		header:   h,
+		opened:   fileState{size: info.Size(), sum: sha256.Sum256(data)},
+		fidelity: fidelity,
 	}, nil
 }
 
@@ -127,7 +146,8 @@ func (db *DB) OpenWithSameCredentials(path string) (*DB, error) {
 		return nil, fmt.Errorf("stating %s: %w", path, err)
 	}
 
-	raw, h, err := decodeFile(data, db.composite)
+	keys := &keyring{path: path, composite: db.keys.composite, keys: db.keys.keys}
+	raw, h, err := decodeFile(data, keys)
 	if err != nil {
 		if errors.Is(err, ErrWrongCredentials) {
 			return nil, fmt.Errorf("%s does not open with this database's credentials", path)
@@ -144,12 +164,12 @@ func (db *DB) OpenWithSameCredentials(path string) (*DB, error) {
 	}
 
 	return &DB{
-		path:      path,
-		composite: db.composite,
-		raw:       raw,
-		header:    h,
-		opened:    fileState{size: info.Size(), sum: sha256.Sum256(data)},
-		fidelity:  fidelity,
+		path:     path,
+		keys:     keys,
+		raw:      raw,
+		header:   h,
+		opened:   fileState{size: info.Size(), sum: sha256.Sum256(data)},
+		fidelity: fidelity,
 	}, nil
 }
 
