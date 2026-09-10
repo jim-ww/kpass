@@ -29,6 +29,8 @@ type tool struct {
 	x11     bool
 }
 
+// tools is a variable so that tests can stand in a fake one; the list itself
+// never changes at runtime.
 var tools = []tool{
 	{name: "wl-copy", copy: []string{"wl-copy"}, clear: []string{"wl-copy", "--clear"}, wayland: true},
 	{name: "xclip", copy: []string{"xclip", "-selection", "clipboard"}, x11: true},

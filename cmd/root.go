@@ -107,6 +107,7 @@ or the "database" key of the configuration file, in that order.`,
 		newCopyCmd(v),
 		newConfigCmd(v),
 		newSSHCmd(v),
+		newTypeCmd(v),
 	)
 	return root
 }

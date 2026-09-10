@@ -28,6 +28,8 @@ integration. No cgo anywhere, so cross-compilation stays trivial.
 
 ## Beyond parity
 
+- [x] auto-type into the focused window (xdotool, wtype, dotool, ydotool, osascript)
+
 - [x] key agent: holds composite and derived keys, auto-locks when idle, single instance
 - [x] browser integration: kpxc protocol, native messaging proxy, associations
       (needs verifying against the real extension on a machine with a browser)

@@ -133,6 +133,25 @@ browser:
     zenity --question --text="Allow $KPGO_BROWSER to read credentials for $KPGO_URL?"
 ```
 
+## Auto-type
+
+`kpgo type` types an entry into whatever window has focus, the way KeePassXC's
+auto-type does. Bind it to a hotkey, or drive it from a launcher.
+
+```sh
+kpgo type Work/Example                       # {USERNAME}{TAB}{PASSWORD}{ENTER}
+kpgo type Work/Example --sequence "{TOTP}{ENTER}"
+kpgo type Work/Example --dry-run             # shows what would be typed, password hidden
+```
+
+An entry can carry its own sequence in an `AutoTypeSequence` field. The
+placeholders are KeePassXC's: `{USERNAME}`, `{PASSWORD}`, `{URL}`, `{TITLE}`,
+`{NOTES}`, `{TOTP}`, `{S:Field}`, key presses such as `{TAB}` and `{ENTER}`, and
+`{DELAY 500}`.
+
+It drives whichever typing tool the session has — `wtype` or `dotool` on
+Wayland, `xdotool` on X11, `osascript` on macOS — rather than linking one.
+
 ## SSH keys
 
 An SSH private key can live in an entry's attachment, unlocked by that entry's
