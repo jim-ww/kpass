@@ -16,7 +16,10 @@ const (
 	minGroupsWidth = 22
 	minEntryWidth  = 28
 	minDetailWidth = 30
-	narrowTerminal = 84
+	// Below this the three panes would each be too narrow to read, so the
+	// browser shows one at a time instead. Eighty columns is the commonest
+	// terminal there is, and it fits three.
+	narrowTerminal = 72
 )
 
 func (m browseModel) View() string {

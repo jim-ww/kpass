@@ -126,7 +126,19 @@ opens. An existing file is never overwritten.`,
 				return err
 			}
 
-			fmt.Fprintf(cmd.ErrOrStderr(), "Created %s (KDBX %s)\n", db.Path(), db.Version())
+			out := cmd.ErrOrStderr()
+			fmt.Fprintf(out, "Created %s (KDBX %s)\n", db.Path(), db.Version())
+
+			// Naming the database on every command gets old quickly, and the
+			// moment just after making one is when to say so.
+			if v.ConfigFileUsed() == "" {
+				dir, err := configDir()
+				if err == nil {
+					fmt.Fprintf(out, "\nTo use it without naming it every time:\n"+
+						"    mkdir -p %s && kpgo config --example > %s/config.yaml\n"+
+						"and set the database line to %s\n", dir, dir, db.Path())
+				}
+			}
 			return nil
 		},
 	}

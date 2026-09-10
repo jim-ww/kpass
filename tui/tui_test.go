@@ -1078,3 +1078,17 @@ func TestCountsAreNotRecomputedPerFrame(t *testing.T) {
 		t.Errorf("total = %d after adding an entry, want 5", m.total)
 	}
 }
+
+// TestEightyColumnsFitsThreePanes pins the threshold: eighty columns is the
+// commonest terminal there is, and it is wide enough for the whole layout.
+func TestEightyColumnsFitsThreePanes(t *testing.T) {
+	m := newTestModel(t).resize(80, 24)
+	m = press(t, m, "tab")
+
+	view := m.View()
+	for _, want := range []string{"Groups", "Username"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("at eighty columns the view is missing %q:\n%s", want, view)
+		}
+	}
+}

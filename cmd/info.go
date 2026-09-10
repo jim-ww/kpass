@@ -11,8 +11,9 @@ import (
 
 func newInfoCmd(v *viper.Viper) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "info",
-		Short: "Show information about the database",
+		Use:     "info",
+		Aliases: []string{"db-info"},
+		Short:   "Show information about the database",
 		Long: `Print the database's format version and contents, and report what kpgo would
 do to it on a save.
 
