@@ -103,6 +103,9 @@ func showEntry(cmd *cobra.Command, entry *kdbx.Entry, reveal bool) {
 		fmt.Fprintf(w, "%s:\t%s\n", f.Key, value)
 	}
 
+	if entry.InRecycleBin() {
+		fmt.Fprintf(w, "Deleted:\tin the recycle bin\n")
+	}
 	if tags := entry.Tags(); len(tags) > 0 {
 		fmt.Fprintf(w, "Tags:\t%s\n", strings.Join(tags, ", "))
 	}

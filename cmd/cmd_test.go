@@ -655,3 +655,21 @@ func TestConfigExample(t *testing.T) {
 		t.Errorf("the example was not read back:\n%s", shown)
 	}
 }
+
+func TestShowSaysWhenAnEntryIsInTheRecycleBin(t *testing.T) {
+	out, err := run(t, fixture, "show", "Recycle Bin/Trash-me")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "recycle bin") {
+		t.Errorf("show does not say the entry is deleted:\n%s", out)
+	}
+
+	live, err := run(t, fixture, "show", "Work/Example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(live, "recycle bin") {
+		t.Errorf("show says a live entry is deleted:\n%s", live)
+	}
+}

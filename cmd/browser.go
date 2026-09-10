@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"text/tabwriter"
 
@@ -89,7 +90,18 @@ them explicitly to be exact.`,
 				fmt.Fprintf(out, "%s: %s\n", b.Name, path)
 			}
 
-			fmt.Fprintf(out, "\nNow run \"kpgo agent\" and press Connect in the extension.\n")
+			if runtime.GOOS == "windows" {
+				// Windows browsers find a native messaging host through the
+				// registry rather than by looking in a directory.
+				fmt.Fprintf(out, "\nOn Windows the manifest also has to be registered. For each browser:\n")
+				for _, b := range targets {
+					path, _ := b.ManifestPath(home)
+					fmt.Fprintf(out, "  reg add \"HKCU\\Software\\%s\\NativeMessagingHosts\\%s\" /ve /t REG_SZ /d \"%s\" /f\n",
+						windowsRegistryPath(b), browser.HostName, path)
+				}
+			}
+
+			fmt.Fprintf(out, "\nNow run \"kpgo agent --browser\" and press Connect in the extension.\n")
 			return nil
 		},
 		ValidArgsFunction: func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
@@ -97,6 +109,27 @@ them explicitly to be exact.`,
 		},
 	}
 	return cmd
+}
+
+// windowsRegistryPath is where a browser looks for native messaging hosts in
+// the registry.
+func windowsRegistryPath(b browser.Browser) string {
+	switch b.Key {
+	case "firefox":
+		return "Mozilla"
+	case "chrome":
+		return "Google\\Chrome"
+	case "chromium":
+		return "Chromium"
+	case "brave":
+		return "BraveSoftware\\Brave-Browser"
+	case "vivaldi":
+		return "Vivaldi"
+	case "edge":
+		return "Microsoft\\Edge"
+	default:
+		return b.Name
+	}
 }
 
 func newBrowserUninstallCmd(v *viper.Viper) *cobra.Command {
