@@ -12,26 +12,28 @@ func TestOTPSetAndShow(t *testing.T) {
 	if err != nil {
 		t.Fatalf("otp set = %v", err)
 	}
-	code := strings.TrimSpace(out)
-	if len(code) != 6 {
+	if code := strings.TrimSpace(out); len(code) != 6 {
 		t.Fatalf("otp set printed %q, want a six digit code", code)
 	}
 
-	shown, _, err := runInput(t, db, "", "otp", "Work/Example")
-	if err != nil {
-		t.Fatalf("otp = %v", err)
-	}
-	if strings.TrimSpace(shown) != code {
-		t.Errorf("otp printed %q, want %q", strings.TrimSpace(shown), code)
-	}
+	// The commands are compared with each other rather than with a code from
+	// earlier: a code lasts thirty seconds, and a test that straddles the
+	// boundary is not reporting a bug.
+	for range 2 {
+		first, _, err := runInput(t, db, "", "otp", "Work/Example")
+		if err != nil {
+			t.Fatalf("otp = %v", err)
+		}
+		second, _, err := runInput(t, db, "", "show", "-t", "Work/Example")
+		if err != nil {
+			t.Fatalf("show -t = %v", err)
+		}
 
-	viaShow, _, err := runInput(t, db, "", "show", "-t", "Work/Example")
-	if err != nil {
-		t.Fatalf("show -t = %v", err)
+		if strings.TrimSpace(first) == strings.TrimSpace(second) {
+			return
+		}
 	}
-	if strings.TrimSpace(viaShow) != code {
-		t.Errorf("show -t printed %q, want %q", strings.TrimSpace(viaShow), code)
-	}
+	t.Error("otp and show -t kept disagreeing about the code")
 }
 
 func TestOTPFromURI(t *testing.T) {
