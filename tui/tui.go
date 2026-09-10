@@ -25,6 +25,9 @@ type Options struct {
 	DB *kdbx.DB
 	// Unlock opens the database with a passphrase. Required when DB is nil.
 	Unlock func(passphrase []byte) (*kdbx.DB, error)
+	// NoPassphrase says the database is opened by a key file alone, so the
+	// unlock screen asks for confirmation rather than for a passphrase.
+	NoPassphrase bool
 	// Save writes changes back.
 	Save func(*kdbx.DB) error
 	// Lock forgets the keys, for the lock command.

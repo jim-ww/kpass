@@ -38,6 +38,7 @@ and unfold, entries open, and a value in the entry pane copies itself.`,
 			options := tui.Options{
 				Path:             configured,
 				Unlock:           s.unlockFunc(path),
+				NoPassphrase:     v.GetBool(keyNoPassword),
 				Save:             s.save,
 				Lock:             s.lockAgent,
 				ClipboardTimeout: v.GetDuration(key(prefixClipboard, "timeout")),
@@ -45,9 +46,10 @@ and unfold, entries open, and a value in the entry pane copies itself.`,
 				AutoTypeSequence: v.GetString(key(prefixAutotype, "sequence")),
 			}
 
-			// An unlocked agent means going straight to the browser rather
-			// than asking for something it already knows.
-			if s.heldByAgent(path) {
+			// Going straight to the browser when there is nothing to ask for:
+			// the agent already holds the keys, or a key file is the only
+			// credential.
+			if s.heldByAgent(path) || v.GetBool(keyNoPassword) {
 				db, err := s.open()
 				if err != nil {
 					return err

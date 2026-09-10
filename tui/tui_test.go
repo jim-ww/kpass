@@ -761,3 +761,103 @@ func TestAttachingAMissingFile(t *testing.T) {
 		t.Errorf("attaching a file that is not there said %q", m.status.text)
 	}
 }
+
+func TestUnlocking(t *testing.T) {
+	db := newTestDB(t)
+	path := db.Path()
+
+	options := Options{
+		Path: path,
+		Unlock: func(passphrase []byte) (*kdbx.DB, error) {
+			return kdbx.Open(path, kdbx.Credentials{Password: passphrase})
+		},
+	}
+
+	r := newRoot(options)
+	next, _ := r.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	r = next.(root)
+
+	if r.screen != screenUnlock {
+		t.Fatal("the interface did not start at the unlock screen")
+	}
+	if !strings.Contains(r.View(), path) {
+		t.Errorf("the unlock screen does not say which database:\n%s", r.View())
+	}
+
+	// A wrong passphrase says so and asks again.
+	r = typeInto(t, r, "wrong")
+	if r.screen != screenUnlock {
+		t.Fatal("a wrong passphrase got in")
+	}
+	if !strings.Contains(r.View(), "does not open") {
+		t.Errorf("the failure is not explained:\n%s", r.View())
+	}
+
+	r = typeInto(t, r, "pw")
+	if r.screen != screenBrowse {
+		t.Fatalf("the right passphrase did not get in; screen = %v", r.screen)
+	}
+	if !strings.Contains(r.View(), "Groups") {
+		t.Errorf("the browser did not open:\n%s", r.View())
+	}
+}
+
+// typeInto types a passphrase and presses enter, settling whatever follows.
+func typeInto(t *testing.T, r root, passphrase string) root {
+	t.Helper()
+
+	for _, c := range passphrase {
+		next, _ := r.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{c}})
+		r = next.(root)
+	}
+
+	next, cmd := r.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	r = next.(root)
+
+	for i := 0; cmd != nil && i < 4; i++ {
+		msg, ok := runQuickly(cmd)
+		if !ok || msg == nil {
+			return r
+		}
+		var model tea.Model
+		model, cmd = r.Update(msg)
+		r = model.(root)
+	}
+	return r
+}
+
+func TestEmptyPassphraseIsRefusedUnlessThereIsNone(t *testing.T) {
+	db := newTestDB(t)
+	asked := 0
+	options := Options{
+		Path: db.Path(),
+		Unlock: func([]byte) (*kdbx.DB, error) {
+			asked++
+			return nil, kdbx.ErrWrongCredentials
+		},
+	}
+
+	r := newRoot(options)
+	next, _ := r.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	r = next.(root)
+
+	next, _ = r.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	r = next.(root)
+	if asked != 0 {
+		t.Error("an empty passphrase was tried")
+	}
+
+	// A database with no passphrase is opened by pressing enter.
+	options.NoPassphrase = true
+	r = newRoot(options)
+	next, _ = r.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	r = next.(root)
+
+	if !strings.Contains(r.View(), "key file") {
+		t.Errorf("the screen does not say a key file is what opens it:\n%s", r.View())
+	}
+	r = typeInto(t, r, "")
+	if asked != 1 {
+		t.Errorf("enter did not try to open the database (%d attempts)", asked)
+	}
+}

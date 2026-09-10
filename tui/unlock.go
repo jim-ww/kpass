@@ -54,7 +54,7 @@ func (m unlockModel) Update(msg tea.Msg) (unlockModel, tea.Cmd) {
 		case "ctrl+c", "esc":
 			return m, tea.Quit
 		case "enter":
-			if m.working || m.input.Value() == "" {
+			if m.working || (m.input.Value() == "" && !m.options.NoPassphrase) {
 				return m, nil
 			}
 			m.working = true
@@ -107,8 +107,11 @@ func (m unlockModel) View() string {
 	path := t.dim.Render(m.options.Path)
 
 	field := zone.Mark("unlock-input", m.input.View())
-	if m.working {
+	switch {
+	case m.working:
 		field = t.dim.Render("  unlocking...")
+	case m.options.NoPassphrase:
+		field = t.dim.Render("  this database opens with a key file")
 	}
 
 	lines := []string{title, path, "", field}
