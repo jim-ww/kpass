@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -285,5 +286,61 @@ func TestKeyFileCreate(t *testing.T) {
 	}
 	if _, err := run(t, fixture, "keyfile", "create", path); err == nil {
 		t.Error("keyfile create overwrote an existing file")
+	}
+}
+
+func TestAnalyze(t *testing.T) {
+	out, err := run(t, fixture, "analyze")
+	if err != nil {
+		t.Fatalf("analyze = %v\n%s", err, out)
+	}
+	for _, want := range []string{"Weak", "Short", "Work/Example"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("report is missing %q:\n%s", want, out)
+		}
+	}
+	// The report must never print the passwords it is complaining about.
+	if strings.Contains(out, "s3cret") {
+		t.Errorf("the report printed a password:\n%s", out)
+	}
+}
+
+func TestAnalyzeJSON(t *testing.T) {
+	out, _, err := runInput(t, fixture, "", "analyze", "--json")
+	if err != nil {
+		t.Fatalf("analyze --json = %v", err)
+	}
+
+	var report struct {
+		Checked  int `json:"checked"`
+		Findings []struct {
+			Kind string `json:"kind"`
+			Path string `json:"path"`
+		} `json:"findings"`
+	}
+	if err := json.Unmarshal([]byte(out), &report); err != nil {
+		t.Fatalf("the JSON report does not parse: %v\n%s", err, out)
+	}
+	if report.Checked == 0 || len(report.Findings) == 0 {
+		t.Errorf("the JSON report is empty: %s", out)
+	}
+}
+
+func TestAnalyzeThresholds(t *testing.T) {
+	out, errOut, err := runInput(t, fixture, "", "analyze", "--min-entropy", "1", "--min-length", "1")
+	if err != nil {
+		t.Fatalf("analyze = %v", err)
+	}
+	if strings.Contains(out, "Weak") {
+		t.Errorf("lenient thresholds still reported weak passwords:\n%s", out)
+	}
+	if !strings.Contains(errOut, "nothing to report") {
+		t.Errorf("expected a clean report, got %q", errOut)
+	}
+}
+
+func TestAnalyzeRejectsTwoBreachSources(t *testing.T) {
+	if _, _, err := runInput(t, fixture, "", "analyze", "--hibp", "/nonexistent", "--online"); err == nil {
+		t.Error("analyze accepted two breach sources at once")
 	}
 }

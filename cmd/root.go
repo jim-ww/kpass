@@ -86,6 +86,7 @@ or the "database" key of the configuration file, in that order.`,
 		newExportCmd(v),
 		newImportCmd(v),
 		newMergeCmd(v),
+		newAnalyzeCmd(v),
 	)
 	return root
 }

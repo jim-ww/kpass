@@ -22,7 +22,7 @@ integration. No cgo anywhere, so cross-compilation stays trivial.
 - [x] db create, db edit (passphrase, key file, cipher, KDF, format upgrade)
 - [x] export (KeePass XML, CSV, JSON) and import (XML, CSV)
 - [x] merge
-- [ ] analyze (breached password lists), health report
+- [x] analyze: weak, short, reused, expired, old, and breached passwords
 - [x] history: list, show, restore, clear
 - [x] recycle bin handling
 
