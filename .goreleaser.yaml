@@ -4,6 +4,8 @@ before:
   hooks:
     - go mod tidy
     - go test ./...
+    # Every target has to compile, not only the one being built on.
+    - go build ./...
 
 builds:
   - id: kpgo
