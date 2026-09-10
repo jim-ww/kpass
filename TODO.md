@@ -20,7 +20,7 @@ integration. No cgo anywhere, so cross-compilation stays trivial.
 - [x] clip (clipboard with timed clear)
 - [x] TOTP: otp, otp set, otp rm, show -t, clip --totp
 - [x] db create, db edit (passphrase, key file, cipher, KDF, format upgrade)
-- [ ] export / import (KeePassXC XML, CSV)
+- [x] export (KeePass XML, CSV, JSON) and import (XML, CSV)
 - [ ] merge
 - [ ] analyze (breached password lists), health report
 - [x] history: list, show, restore, clear

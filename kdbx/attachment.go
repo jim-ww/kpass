@@ -10,6 +10,7 @@ import (
 	"slices"
 
 	"github.com/tobischo/gokeepasslib/v3"
+	w "github.com/tobischo/gokeepasslib/v3/wrappers"
 )
 
 // Attachment describes a file stored inside an entry.
@@ -62,11 +63,9 @@ func (e *Entry) Attachment(name string) ([]byte, error) {
 func (e *Entry) AddAttachment(name string, data []byte) error {
 	e.RemoveAttachment(name)
 
-	binary := e.db.raw.AddBinary(data)
-	if binary == nil {
-		return fmt.Errorf("adding attachment %q to %q: database rejected the binary", name, e.Path())
-	}
-	e.raw.Binaries = append(e.raw.Binaries, binary.CreateReference(name))
+	id := e.db.addBinary(data)
+	ref := gokeepasslib.NewBinaryReference(name, id)
+	e.raw.Binaries = append(e.raw.Binaries, ref)
 	e.touch()
 	return nil
 }
@@ -187,4 +186,44 @@ func (db *DB) allEntries() []*gokeepasslib.Entry {
 	}
 	walk(db.raw.Content.Root.Groups)
 	return out
+}
+
+// addBinary stores attachment content and returns the id entries refer to it by.
+//
+// The encoding is done here rather than by gokeepasslib, whose KDBX 3.1 path
+// closes the compressor but not the base64 encoder wrapped around it and so
+// truncates the last few bytes of every attachment it writes.
+func (db *DB) addBinary(data []byte) int {
+	stored := db.binaries()
+
+	binary := gokeepasslib.Binary{ID: nextBinaryID(*stored)}
+	if db.header.isKDBX4() {
+		// KDBX 4 stores attachments raw in the inner header; the whole payload
+		// is compressed as one, so compressing each attachment as well would
+		// only cost space.
+		binary.Content = slices.Clone(data)
+		binary.Compressed = w.NewBoolWrapper(false)
+	} else {
+		compressed, err := gzipBytes(data)
+		if err != nil {
+			// gzip writing to a buffer cannot fail; storing the content
+			// uncompressed is still correct if it somehow does.
+			binary.Content = []byte(base64.StdEncoding.EncodeToString(data))
+			binary.Compressed = w.NewBoolWrapper(false)
+		} else {
+			binary.Content = []byte(base64.StdEncoding.EncodeToString(compressed))
+			binary.Compressed = w.NewBoolWrapper(true)
+		}
+	}
+
+	*stored = append(*stored, binary)
+	return binary.ID
+}
+
+func nextBinaryID(binaries gokeepasslib.Binaries) int {
+	next := 0
+	for _, b := range binaries {
+		next = max(next, b.ID+1)
+	}
+	return next
 }

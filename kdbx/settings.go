@@ -149,16 +149,15 @@ func (db *DB) Upgrade(version string) error {
 func convertBinariesToKDBX4(binaries gokeepasslib.Binaries) gokeepasslib.Binaries {
 	out := make(gokeepasslib.Binaries, 0, len(binaries))
 	for _, b := range binaries {
-		content, err := b.GetContentBytes()
+		content, err := decodeXMLBinary(&b)
 		if err != nil {
 			continue
 		}
-		converted := gokeepasslib.Binary{ID: b.ID}
-		gokeepasslib.WithKDBXv4Binary(&converted)
-		if err := converted.SetContent(content); err != nil {
-			continue
-		}
-		out = append(out, converted)
+		out = append(out, gokeepasslib.Binary{
+			ID:         b.ID,
+			Content:    content,
+			Compressed: w.NewBoolWrapper(false),
+		})
 	}
 	return out
 }

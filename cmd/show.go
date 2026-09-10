@@ -77,7 +77,7 @@ func showEntry(cmd *cobra.Command, entry *kdbx.Entry, reveal bool) {
 		// The one-time password fields hold machine-readable settings; what a
 		// reader wants to know is whether there is a code and what it is, so
 		// they are summarised below instead of dumped here.
-		if isTOTPField(f.Key) {
+		if kdbx.IsTOTPField(f.Key) {
 			continue
 		}
 		value := f.Value
@@ -117,10 +117,6 @@ func showEntry(cmd *cobra.Command, entry *kdbx.Entry, reveal bool) {
 	for _, a := range attachments {
 		fmt.Fprintf(w, "Attachment:\t%s (%d bytes)\n", a.Name, a.Size)
 	}
-}
-
-func isTOTPField(key string) bool {
-	return key == kdbx.FieldOTP || key == kdbx.FieldTOTPSeed || key == kdbx.FieldTOTPSettings
 }
 
 // totpSummary describes an entry's one-time password without printing a code:

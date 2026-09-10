@@ -83,6 +83,8 @@ or the "database" key of the configuration file, in that order.`,
 		newClipCmd(v),
 		newOTPCmd(v),
 		newDBCmd(v),
+		newExportCmd(v),
+		newImportCmd(v),
 	)
 	return root
 }
