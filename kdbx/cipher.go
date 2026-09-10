@@ -7,6 +7,10 @@ import (
 	"fmt"
 
 	"golang.org/x/crypto/chacha20"
+	// Twofish is deprecated, and rightly so for new work; a KeePass database
+	// in the wild may still be encrypted with it, and refusing to read one is
+	// not an option.
+	//lint:ignore SA1019 required to open existing databases
 	"golang.org/x/crypto/twofish"
 )
 

@@ -44,7 +44,6 @@ func (m browseModel) viewHeader() string {
 	t := m.theme
 
 	left := t.title.Render("kpgo")
-	middle := t.dim.Render(m.options.Path)
 
 	if m.searching || m.inSearch() {
 		field := m.search.View()
@@ -61,7 +60,7 @@ func (m browseModel) viewHeader() string {
 	// The path is the part worth giving up first: the name is short and the
 	// count is small, and neither is worth losing to a long path.
 	room := m.width - 2 - lipgloss.Width(left) - lipgloss.Width(counts) - 4
-	middle = t.dim.Render(truncate(m.options.Path, max(room, 0)))
+	middle := t.dim.Render(truncate(m.options.Path, max(room, 0)))
 
 	gap := max(m.width-2-lipgloss.Width(left)-lipgloss.Width(middle)-lipgloss.Width(counts)-2, 1)
 	line := lipgloss.JoinHorizontal(lipgloss.Left,

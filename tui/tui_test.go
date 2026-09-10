@@ -841,9 +841,7 @@ func TestEmptyPassphraseIsRefusedUnlessThereIsNone(t *testing.T) {
 	next, _ := r.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
 	r = next.(root)
 
-	next, _ = r.Update(tea.KeyMsg{Type: tea.KeyEnter})
-	r = next.(root)
-	if asked != 0 {
+	if _, _ = r.Update(tea.KeyMsg{Type: tea.KeyEnter}); asked != 0 {
 		t.Error("an empty passphrase was tried")
 	}
 
@@ -856,7 +854,7 @@ func TestEmptyPassphraseIsRefusedUnlessThereIsNone(t *testing.T) {
 	if !strings.Contains(r.View(), "key file") {
 		t.Errorf("the screen does not say a key file is what opens it:\n%s", r.View())
 	}
-	r = typeInto(t, r, "")
+	typeInto(t, r, "")
 	if asked != 1 {
 		t.Errorf("enter did not try to open the database (%d attempts)", asked)
 	}

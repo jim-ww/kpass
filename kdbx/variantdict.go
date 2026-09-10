@@ -47,8 +47,7 @@ func (d *variantDict) set(key string, kind byte, data []byte) {
 	d.values[key] = variantValue{kind: kind, data: data}
 }
 
-func (d *variantDict) setBytes(key string, v []byte)  { d.set(key, variantBytes, slices.Clone(v)) }
-func (d *variantDict) setString(key string, v string) { d.set(key, variantString, []byte(v)) }
+func (d *variantDict) setBytes(key string, v []byte) { d.set(key, variantBytes, slices.Clone(v)) }
 
 func (d *variantDict) setUint32(key string, v uint32) {
 	d.set(key, variantUint32, binary.LittleEndian.AppendUint32(nil, v))
@@ -178,12 +177,4 @@ func (r *reader) uint32() (uint32, error) {
 		return 0, err
 	}
 	return binary.LittleEndian.Uint32(b), nil
-}
-
-func (r *reader) uint64() (uint64, error) {
-	b, err := r.take(8)
-	if err != nil {
-		return 0, err
-	}
-	return binary.LittleEndian.Uint64(b), nil
 }

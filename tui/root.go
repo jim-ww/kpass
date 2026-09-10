@@ -30,7 +30,6 @@ type root struct {
 	browse browseModel
 
 	width, height int
-	quitting      bool
 }
 
 func newRoot(o Options) root {
