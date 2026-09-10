@@ -104,6 +104,8 @@ or the "database" key of the configuration file, in that order.`,
 		newAgentCmd(v),
 		newBrowserCmd(v),
 		newProxyCmd(v),
+		newCopyCmd(v),
+		newConfigCmd(v),
 	)
 	return root
 }

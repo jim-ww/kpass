@@ -344,3 +344,192 @@ func TestAnalyzeRejectsTwoBreachSources(t *testing.T) {
 		t.Error("analyze accepted two breach sources at once")
 	}
 }
+
+func TestListLong(t *testing.T) {
+	out, err := run(t, fixture, "ls", "-lR")
+	if err != nil {
+		t.Fatalf("ls -lR = %v\n%s", err, out)
+	}
+	for _, want := range []string{"Work/Example", "alice2", "https://example.com"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("long listing is missing %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "s3cret") {
+		t.Errorf("a listing printed a password:\n%s", out)
+	}
+}
+
+func TestListJSON(t *testing.T) {
+	out, _, err := runInput(t, fixture, "", "ls", "-R", "--json")
+	if err != nil {
+		t.Fatalf("ls --json = %v", err)
+	}
+
+	var tree struct {
+		Name   string `json:"name"`
+		Groups []struct {
+			Name    string `json:"name"`
+			Entries []struct {
+				Title    string `json:"title"`
+				Password string `json:"password"`
+			} `json:"entries"`
+		} `json:"groups"`
+	}
+	if err := json.Unmarshal([]byte(out), &tree); err != nil {
+		t.Fatalf("the JSON listing does not parse: %v\n%s", err, out)
+	}
+	if len(tree.Groups) == 0 {
+		t.Fatalf("the JSON listing has no groups:\n%s", out)
+	}
+	// A listing must not carry secrets, however it is printed.
+	if strings.Contains(out, "s3cret") {
+		t.Errorf("the JSON listing includes a password:\n%s", out)
+	}
+}
+
+func TestShowJSON(t *testing.T) {
+	out, _, err := runInput(t, fixture, "", "show", "--json", "Work/Example")
+	if err != nil {
+		t.Fatalf("show --json = %v", err)
+	}
+
+	var view struct {
+		Path        string `json:"path"`
+		Username    string `json:"username"`
+		Password    string `json:"password"`
+		UUID        string `json:"uuid"`
+		Attachments []struct {
+			Name string `json:"name"`
+		} `json:"attachments"`
+	}
+	if err := json.Unmarshal([]byte(out), &view); err != nil {
+		t.Fatalf("the JSON entry does not parse: %v\n%s", err, out)
+	}
+	if view.Path != "Work/Example" || view.Username != "alice2" {
+		t.Errorf("view = %+v", view)
+	}
+	if view.Password != "" {
+		t.Error("show --json revealed the password without --show-protected")
+	}
+	if len(view.UUID) != 32 {
+		t.Errorf("uuid = %q, want 32 hex characters", view.UUID)
+	}
+	if len(view.Attachments) != 1 {
+		t.Errorf("attachments = %v, want one", view.Attachments)
+	}
+
+	revealed, _, err := runInput(t, fixture, "", "show", "--json", "-s", "Work/Example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(revealed, "s3cret") {
+		t.Errorf("show --json -s did not reveal the password:\n%s", revealed)
+	}
+}
+
+func TestSearchJSON(t *testing.T) {
+	out, _, err := runInput(t, fixture, "", "search", "--json", "alice")
+	if err != nil {
+		t.Fatalf("search --json = %v", err)
+	}
+	if !strings.Contains(out, "Work/Example") {
+		t.Errorf("the JSON search is missing the match:\n%s", out)
+	}
+
+	// No match is an empty list rather than an error, so a script can tell the
+	// two apart.
+	empty, _, err := runInput(t, fixture, "", "search", "--json", "nothing-matches-this")
+	if err != nil {
+		t.Errorf("search --json with no matches = %v", err)
+	}
+	if strings.TrimSpace(empty) != "[]" {
+		t.Errorf("search --json with no matches printed %q, want an empty list", empty)
+	}
+}
+
+func TestCopyEntry(t *testing.T) {
+	db := writable(t)
+
+	if _, _, err := runInput(t, db, "", "cp", "Work/Example", "Personal/Bank"); err != nil {
+		t.Fatalf("cp = %v", err)
+	}
+
+	out, err := run(t, db, "show", "-s", "Personal/Bank")
+	if err != nil {
+		t.Fatalf("the copy is not there: %v", err)
+	}
+	for _, want := range []string{"Bank", "alice2", "s3cret", "note.txt"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the copy is missing %q:\n%s", want, out)
+		}
+	}
+
+	// The original must be untouched, and the copy must be a different entry.
+	original, err := run(t, db, "show", "--json", "Work/Example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	copied, err := run(t, db, "show", "--json", "Personal/Bank")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if uuidOf(t, original) == uuidOf(t, copied) {
+		t.Error("the copy has the same identity as the original")
+	}
+}
+
+func TestCopyIntoAGroup(t *testing.T) {
+	db := writable(t)
+
+	if _, _, err := runInput(t, db, "", "cp", "Work/Example", "Work/Servers"); err != nil {
+		t.Fatalf("cp = %v", err)
+	}
+	if _, err := run(t, db, "show", "Work/Servers/Example"); err != nil {
+		t.Errorf("the copy did not keep its title in the destination group: %v", err)
+	}
+}
+
+func uuidOf(t *testing.T, jsonEntry string) string {
+	t.Helper()
+
+	var view struct {
+		UUID string `json:"uuid"`
+	}
+	if err := json.Unmarshal([]byte(jsonEntry), &view); err != nil {
+		t.Fatalf("unparseable entry: %v", err)
+	}
+	return view.UUID
+}
+
+func TestConfigCommand(t *testing.T) {
+	out, _, err := runNoDB(t, "config")
+	if err != nil {
+		t.Fatalf("config = %v", err)
+	}
+	for _, want := range []string{"Configuration file", "agent.timeout", "backup-count"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("config output is missing %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestConfigShowsTheFileInUse(t *testing.T) {
+	isolate(t)
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	if err := os.WriteFile(path, []byte("backup-count: 3\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	out, _, err := runNoDB(t, "--config", path, "config")
+	if err != nil {
+		t.Fatalf("config = %v", err)
+	}
+	if !strings.Contains(out, path) {
+		t.Errorf("config does not name the file it read:\n%s", out)
+	}
+	if !strings.Contains(out, "backup-count") || !strings.Contains(out, "3") {
+		t.Errorf("config does not show the configured value:\n%s", out)
+	}
+}

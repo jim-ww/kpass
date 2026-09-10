@@ -48,6 +48,9 @@ to use in scripts.`,
 			if len(attrs) > 0 {
 				return showAttributes(cmd, entry, attrs)
 			}
+			if asJSON(cmd) {
+				return writeJSON(cmd.OutOrStdout(), viewOf(entry, reveal))
+			}
 			showEntry(cmd, entry, reveal)
 			return nil
 		},
@@ -57,6 +60,7 @@ to use in scripts.`,
 	cmd.Flags().BoolP("show-protected", "s", false, "reveal protected fields")
 	cmd.Flags().BoolP("totp", "t", false, "print the one-time password instead of the entry")
 
+	addOutputFlags(cmd)
 	cmd.ValidArgsFunction = completeEntries(v)
 	cmd.RegisterFlagCompletionFunc("attribute", completeFields(v))
 	return cmd

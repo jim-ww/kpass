@@ -241,6 +241,26 @@ func (db *DB) mergeMetadata(other *DB) {
 	}
 }
 
+// CopyEntry copies an entry into a group, under a title of its own and with a
+// new identity, so the copy is a separate entry rather than the same one in two
+// places. The source may be in another database.
+func (db *DB) CopyEntry(source *Entry, dst *Group, title string) (*Entry, error) {
+	if title == "" {
+		title = source.Title()
+	}
+
+	created, err := dst.AddEntry(uniqueEntryTitle(dst, title))
+	if err != nil {
+		return nil, err
+	}
+	if err := db.replaceEntry(created, source); err != nil {
+		return nil, err
+	}
+	created.SetField(FieldTitle, title)
+	created.raw.Times = gokeepasslib.NewTimeData()
+	return created, nil
+}
+
 // copyEntry adds a copy of an entry from another database, bringing its
 // attachments across: they are stored per database and referenced by number, so
 // the numbers cannot simply be copied.
