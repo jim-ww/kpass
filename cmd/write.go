@@ -78,7 +78,7 @@ The previous state is kept in the entry's history, so an edit can be undone with
 			if err != nil {
 				return err
 			}
-			entry, err := db.Entry(args[0])
+			entry, err := findEntry(db, args[0])
 			if err != nil {
 				return err
 			}
@@ -135,7 +135,7 @@ func anyEntryFlagChanged(cmd *cobra.Command) bool {
 	for _, name := range []string{
 		"title", "username", "url", "notes", "field", "protected-field",
 		"remove-field", "password-prompt", "generate", "totp",
-		"tags", "icon", "expires", "no-expires",
+		"tags", "icon", "expires", "no-expires", "notes-file",
 	} {
 		if cmd.Flags().Changed(name) {
 			return true
@@ -162,7 +162,7 @@ asked about first unless --force is given.`,
 			if err != nil {
 				return err
 			}
-			entry, err := db.Entry(args[0])
+			entry, err := findEntry(db, args[0])
 			if err != nil {
 				return err
 			}

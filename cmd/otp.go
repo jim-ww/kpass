@@ -26,7 +26,7 @@ it stays valid is reported on standard error.`,
 			if err != nil {
 				return err
 			}
-			entry, err := db.Entry(args[0])
+			entry, err := findEntry(db, args[0])
 			if err != nil {
 				return err
 			}
@@ -106,7 +106,7 @@ URI says.`,
 			if err != nil {
 				return err
 			}
-			entry, err := db.Entry(args[0])
+			entry, err := findEntry(db, args[0])
 			if err != nil {
 				return err
 			}
@@ -177,7 +177,7 @@ func newOTPRemoveCmd(v *viper.Viper) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			entry, err := db.Entry(args[0])
+			entry, err := findEntry(db, args[0])
 			if err != nil {
 				return err
 			}

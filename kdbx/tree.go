@@ -238,3 +238,95 @@ func (g *Group) Count() (entries, groups int) {
 	}
 	return entries, groups
 }
+
+// Suggest returns the paths most like the one asked for, so a mistyped path can
+// be answered with what was probably meant.
+func (db *DB) Suggest(path string, limit int) []string {
+	want := strings.ToLower(path)
+	if want == "" {
+		return nil
+	}
+	wantTitle := want
+	if i := strings.LastIndex(want, PathSeparator); i >= 0 {
+		wantTitle = want[i+1:]
+	}
+
+	type candidate struct {
+		path  string
+		score int
+	}
+	var found []candidate
+
+	for e := range db.Entries() {
+		full := strings.ToLower(e.Path())
+		title := strings.ToLower(e.Title())
+
+		switch {
+		case full == want:
+			continue
+		case strings.Contains(full, want):
+			found = append(found, candidate{e.Path(), 100})
+		case title == wantTitle:
+			found = append(found, candidate{e.Path(), 90})
+		case strings.Contains(title, wantTitle):
+			found = append(found, candidate{e.Path(), 70})
+		case closeEnough(title, wantTitle):
+			found = append(found, candidate{e.Path(), 50})
+		}
+	}
+
+	slices.SortStableFunc(found, func(a, b candidate) int { return b.score - a.score })
+	if limit > 0 && len(found) > limit {
+		found = found[:limit]
+	}
+
+	out := make([]string, len(found))
+	for i, c := range found {
+		out[i] = c.path
+	}
+	return out
+}
+
+// closeEnough reports whether two names differ by about one typo. It is a
+// deliberately cheap test: the point is to offer a hint, not to be right every
+// time.
+func closeEnough(a, b string) bool {
+	if a == b {
+		return true
+	}
+	if len(a) < 3 || len(b) < 3 || abs(len(a)-len(b)) > 2 {
+		return false
+	}
+
+	// Count the positions that differ once the shorter name is walked through
+	// the longer one, allowing a single insertion or deletion.
+	i, j, differences := 0, 0, 0
+	for i < len(a) && j < len(b) {
+		if a[i] == b[j] {
+			i++
+			j++
+			continue
+		}
+		differences++
+		if differences > 2 {
+			return false
+		}
+		switch {
+		case len(a)-i > len(b)-j:
+			i++
+		case len(b)-j > len(a)-i:
+			j++
+		default:
+			i++
+			j++
+		}
+	}
+	return differences+abs((len(a)-i)-(len(b)-j)) <= 2
+}
+
+func abs(n int) int {
+	if n < 0 {
+		return -n
+	}
+	return n
+}

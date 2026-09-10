@@ -38,7 +38,7 @@ func newAttachmentListCmd(v *viper.Viper) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			entry, err := db.Entry(args[0])
+			entry, err := findEntry(db, args[0])
 			if err != nil {
 				return err
 			}
@@ -66,16 +66,32 @@ func newAttachmentExportCmd(v *viper.Viper) *cobra.Command {
 		Short: "Write an attachment to a file",
 		Long: `Write an attachment to a file, or to standard output if the file is "-".
 
-The destination is not overwritten unless --force is given.`,
-		Args: cobra.RangeArgs(2, 3),
+With --all, every attachment on the entry is written into a directory instead,
+each under its own name.
+
+Nothing is overwritten unless --force is given.`,
+		Args: cobra.RangeArgs(1, 3),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			db, err := openDatabase(cmd, v)
 			if err != nil {
 				return err
 			}
-			entry, err := db.Entry(args[0])
+			entry, err := findEntry(db, args[0])
 			if err != nil {
 				return err
+			}
+
+			force, _ := cmd.Flags().GetBool("force")
+			if all, _ := cmd.Flags().GetBool("all"); all {
+				directory := "."
+				if len(args) > 1 {
+					directory = args[len(args)-1]
+				}
+				return exportAll(cmd, entry, directory, force)
+			}
+
+			if len(args) < 2 {
+				return fmt.Errorf("which attachment? name one, or pass --all")
 			}
 			content, err := entry.Attachment(args[1])
 			if err != nil {
@@ -91,12 +107,12 @@ The destination is not overwritten unless --force is given.`,
 				return err
 			}
 
-			force, _ := cmd.Flags().GetBool("force")
 			return writeExport(dest, content, force)
 		},
 	}
 
 	cmd.Flags().BoolP("force", "f", false, "overwrite an existing file")
+	cmd.Flags().Bool("all", false, "write every attachment into a directory")
 	cmd.ValidArgsFunction = completeAttachments(v)
 	return cmd
 }
@@ -124,6 +140,35 @@ func writeExport(path string, content []byte, force bool) error {
 	return f.Close()
 }
 
+// exportAll writes every attachment of an entry into a directory.
+func exportAll(cmd *cobra.Command, entry *kdbx.Entry, directory string, force bool) error {
+	attachments, err := entry.Attachments()
+	if err != nil {
+		return err
+	}
+	if len(attachments) == 0 {
+		return fmt.Errorf("entry %q has no attachments", entry.Path())
+	}
+	if err := os.MkdirAll(directory, 0o700); err != nil {
+		return fmt.Errorf("creating %s: %w", directory, err)
+	}
+
+	for _, a := range attachments {
+		content, err := entry.Attachment(a.Name)
+		if err != nil {
+			return err
+		}
+		// The name comes from the database, so it is not allowed to reach
+		// outside the directory it is being written into.
+		path := filepath.Join(directory, filepath.Base(a.Name))
+		if err := writeExport(path, content, force); err != nil {
+			return err
+		}
+		fmt.Fprintf(cmd.ErrOrStderr(), "Wrote %s\n", path)
+	}
+	return nil
+}
+
 func newAttachmentImportCmd(v *viper.Viper) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "import <entry> <file> [name]",
@@ -148,7 +193,7 @@ name is given. An attachment of the same name is replaced.`,
 			if err != nil {
 				return err
 			}
-			entry, err := db.Entry(args[0])
+			entry, err := findEntry(db, args[0])
 			if err != nil {
 				return err
 			}
@@ -175,7 +220,7 @@ func newAttachmentRemoveCmd(v *viper.Viper) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			entry, err := db.Entry(args[0])
+			entry, err := findEntry(db, args[0])
 			if err != nil {
 				return err
 			}

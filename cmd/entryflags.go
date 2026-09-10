@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -21,6 +22,7 @@ func addEntryFlags(f *pflag.FlagSet) {
 	f.StringP("username", "u", "", "username")
 	f.String("url", "", "URL")
 	f.String("notes", "", "notes")
+	f.String("notes-file", "", "read the notes from a file, or from standard input with -")
 	f.StringSlice("tags", nil, "tags for the entry, comma separated")
 	f.Int64("icon", -1, "icon number from the standard KeePass icon set")
 	f.String("expires", "", "when the entry expires: a date, or a period such as +90d or +1y")
@@ -61,6 +63,16 @@ func applyEntryFlags(s *session, entry *kdbx.Entry) (generated string, err error
 			value, _ := flags.GetString(flag)
 			entry.SetField(field, value)
 		}
+	}
+
+	// Notes are the one field that is routinely more than a line, which a
+	// shell argument is a poor way to carry.
+	if path, _ := flags.GetString("notes-file"); path != "" {
+		notes, err := readNotes(s, path)
+		if err != nil {
+			return "", err
+		}
+		entry.SetField(kdbx.FieldNotes, notes)
 	}
 
 	if flags.Changed("tags") {
@@ -222,4 +234,22 @@ func addPeriod(from time.Time, period string) (time.Time, error) {
 		}
 		return time.Time{}, fmt.Errorf("%q is not a period; try 90d, 6m or 1y", period)
 	}
+}
+
+// readNotes reads notes from a file, or from standard input when the path is
+// "-".
+func readNotes(s *session, path string) (string, error) {
+	if path == "-" {
+		content, err := s.p.rest()
+		if err != nil {
+			return "", err
+		}
+		return strings.TrimRight(string(content), "\n"), nil
+	}
+
+	content, err := os.ReadFile(path)
+	if err != nil {
+		return "", fmt.Errorf("reading notes from %s: %w", path, err)
+	}
+	return strings.TrimRight(string(content), "\n"), nil
 }

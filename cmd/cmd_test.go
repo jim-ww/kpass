@@ -533,3 +533,99 @@ func TestConfigShowsTheFileInUse(t *testing.T) {
 		t.Errorf("config does not show the configured value:\n%s", out)
 	}
 }
+
+func TestSuggestsSimilarEntries(t *testing.T) {
+	tests := []struct {
+		name string
+		path string
+		want string
+	}{
+		{"a typo", "Work/Exampel", "Work/Example"},
+		{"the wrong group", "Personal/Example", "Work/Example"},
+		{"just the title", "Example", "Work/Example"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := run(t, fixture, "show", tt.path)
+			if err == nil {
+				t.Fatal("expected the lookup to fail")
+			}
+			if !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("error = %v, want it to suggest %q", err, tt.want)
+			}
+		})
+	}
+}
+
+func TestNamingAGroupSaysSo(t *testing.T) {
+	_, err := run(t, fixture, "show", "Work")
+	if err == nil {
+		t.Fatal("showing a group succeeded")
+	}
+	if !strings.Contains(err.Error(), "kpgo ls Work") {
+		t.Errorf("error = %v, want it to point at ls", err)
+	}
+}
+
+func TestNotesFromAFile(t *testing.T) {
+	db := writable(t)
+	path := filepath.Join(t.TempDir(), "notes.txt")
+	content := "first line\nsecond line\n"
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, _, err := runInput(t, db, "", "edit", "Work/Example", "--notes-file", path); err != nil {
+		t.Fatalf("edit --notes-file = %v", err)
+	}
+
+	out, err := run(t, db, "show", "-a", "Notes", "Work/Example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.TrimSpace(out) != "first line\nsecond line" {
+		t.Errorf("notes = %q", out)
+	}
+}
+
+func TestNotesFromStandardInput(t *testing.T) {
+	db := writable(t)
+
+	// The database passphrase comes first, then the notes.
+	if _, _, err := runInput(t, db, "piped notes\n", "add", "Personal/Piped", "--notes-file", "-"); err != nil {
+		t.Fatalf("add --notes-file - = %v", err)
+	}
+	out, err := run(t, db, "show", "-a", "Notes", "Personal/Piped")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.TrimSpace(out) != "piped notes" {
+		t.Errorf("notes = %q", out)
+	}
+}
+
+func TestAttachmentExportAll(t *testing.T) {
+	dir := t.TempDir()
+
+	if _, _, err := runInput(t, fixture, "", "attachment", "export", "--all", "Work/Example", dir); err != nil {
+		t.Fatalf("attachment export --all = %v", err)
+	}
+	content, err := os.ReadFile(filepath.Join(dir, "note.txt"))
+	if err != nil {
+		t.Fatalf("the attachment was not written: %v", err)
+	}
+	if string(content) != "attachment contents\n" {
+		t.Errorf("content = %q", content)
+	}
+
+	if _, _, err := runInput(t, fixture, "", "attachment", "export", "--all", "Work/Servers/host1", dir); err == nil {
+		t.Error("exporting from an entry with no attachments succeeded")
+	}
+}
+
+func TestAttachmentExportNeedsAName(t *testing.T) {
+	if _, _, err := runInput(t, fixture, "", "attachment", "export", "Work/Example"); err == nil {
+		t.Error("export without a name or --all was accepted")
+	}
+}

@@ -37,7 +37,7 @@ func newHistoryListCmd(v *viper.Viper) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			entry, err := db.Entry(args[0])
+			entry, err := findEntry(db, args[0])
 			if err != nil {
 				return err
 			}
@@ -79,7 +79,7 @@ Version numbers are the ones "kpgo history ls" prints.`,
 			if err != nil {
 				return err
 			}
-			entry, err := db.Entry(args[0])
+			entry, err := findEntry(db, args[0])
 			if err != nil {
 				return err
 			}
@@ -115,7 +115,7 @@ itself be undone. Version numbers are the ones "kpgo history ls" prints.`,
 			if err != nil {
 				return err
 			}
-			entry, err := db.Entry(args[0])
+			entry, err := findEntry(db, args[0])
 			if err != nil {
 				return err
 			}
@@ -149,7 +149,7 @@ func newHistoryClearCmd(v *viper.Viper) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			entry, err := db.Entry(args[0])
+			entry, err := findEntry(db, args[0])
 			if err != nil {
 				return err
 			}

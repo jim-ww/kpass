@@ -82,6 +82,17 @@ func (p *prompter) confirm(question string) (bool, error) {
 	}
 }
 
+// rest reads everything left on the input. It goes through the same buffered
+// reader as the prompts, because whatever was typed after the passphrase is
+// already sitting in that buffer.
+func (p *prompter) rest() ([]byte, error) {
+	content, err := io.ReadAll(p.in)
+	if err != nil {
+		return nil, fmt.Errorf("reading input: %w", err)
+	}
+	return content, nil
+}
+
 func (p *prompter) line() ([]byte, error) {
 	line, err := p.in.ReadString('\n')
 	if err != nil && (err != io.EOF || line == "") {

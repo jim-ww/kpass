@@ -25,7 +25,7 @@ not the same entry in two places.`,
 			if err != nil {
 				return err
 			}
-			source, err := db.Entry(args[0])
+			source, err := findEntry(db, args[0])
 			if err != nil {
 				return err
 			}

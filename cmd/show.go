@@ -30,7 +30,7 @@ to use in scripts.`,
 			if err != nil {
 				return err
 			}
-			entry, err := db.Entry(args[0])
+			entry, err := findEntry(db, args[0])
 			if err != nil {
 				return err
 			}
