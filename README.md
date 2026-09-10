@@ -21,7 +21,8 @@ guards every write:
   and compared against the database in memory before it goes anywhere near the
   original.
 - **It notices other writers.** A file that changed on disk since it was opened
-  is refused rather than overwritten.
+  is refused rather than overwritten, and a write lock beside the database
+  closes the gap between that check and the write itself.
 - **It keeps the previous versions.** Timestamped backups sit next to the
   database, pruned to a configurable count, and every edit pushes the previous
   state into the entry's history.

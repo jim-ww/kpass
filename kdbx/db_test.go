@@ -2,10 +2,12 @@ package kdbx
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/tobischo/gokeepasslib/v3"
@@ -276,5 +278,105 @@ func assertKeePassXCReads(t *testing.T, path, entry, wantPassword string) {
 	}
 	if got := strings.TrimSpace(string(out)); got != wantPassword {
 		t.Errorf("keepassxc-cli read password %q, want %q", got, wantPassword)
+	}
+}
+
+// TestConcurrentSaves is about the gap between checking that a file has not
+// changed and writing to it: two processes could pass the check at the same
+// moment, and one would overwrite the other. The write lock closes it, so one
+// of the two is told the file changed rather than losing the other's work.
+func TestConcurrentSaves(t *testing.T) {
+	data, err := os.ReadFile(fixture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "shared.kdbx")
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	first, err := Open(path, creds())
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := Open(path, creds())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	entry, err := first.Entry("Work/Example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry.SetField(FieldPassword, "from the first")
+
+	other, err := second.Entry("Work/Example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	other.SetField(FieldPassword, "from the second")
+
+	if err := first.Save(); err != nil {
+		t.Fatalf("the first save = %v", err)
+	}
+	if err := second.Save(); !errors.Is(err, ErrModifiedOnDisk) {
+		t.Fatalf("the second save = %v, want ErrModifiedOnDisk", err)
+	}
+
+	reopened, err := Open(path, creds())
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry, err = reopened.Entry("Work/Example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := entry.Password(), "from the first"; got != want {
+		t.Errorf("password = %q, want %q", got, want)
+	}
+
+	// The lock is a file beside the database and must not be mistaken for one.
+	if _, err := os.Stat(path + ".lock"); err != nil {
+		t.Errorf("the write lock is not where it should be: %v", err)
+	}
+}
+
+// TestSavesAreSerialised runs saves from several goroutines at once: every one
+// either writes or is told the file changed, and the database is readable
+// afterwards.
+func TestSavesAreSerialised(t *testing.T) {
+	data, err := os.ReadFile(fixture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "shared.kdbx")
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	var wg sync.WaitGroup
+	for i := range 8 {
+		wg.Go(func() {
+			db, err := Open(path, creds())
+			if err != nil {
+				t.Errorf("open: %v", err)
+				return
+			}
+			entry, err := db.Entry("Work/Example")
+			if err != nil {
+				t.Errorf("find: %v", err)
+				return
+			}
+			entry.SetField(FieldPassword, fmt.Sprintf("writer %d", i))
+
+			if err := db.Save(); err != nil && !errors.Is(err, ErrModifiedOnDisk) {
+				t.Errorf("save: %v", err)
+			}
+		})
+	}
+	wg.Wait()
+
+	if _, err := Open(path, creds()); err != nil {
+		t.Fatalf("the database is not readable after concurrent writes: %v", err)
 	}
 }
