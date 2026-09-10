@@ -54,27 +54,6 @@ func fitTwo(left, right string, width int) string {
 	return left + strings.Repeat(" ", max(gap, 1)) + right
 }
 
-// wrapLines breaks a line to a width, indenting what carries over so that a
-// long value stays readable under its label.
-func wrapLines(s string, width int, indent string) []string {
-	if width <= 0 || lipgloss.Width(s) <= width {
-		return []string{s}
-	}
-
-	var out []string
-	current := s
-	for lipgloss.Width(current) > width {
-		out = append(out, truncate(current, width))
-		// Only the first line is worth wrapping precisely; beyond that the
-		// value is being read in the entry itself, not in a pane.
-		break
-	}
-	if len(out) == 0 {
-		return []string{current}
-	}
-	return out
-}
-
 // windowStart is the first row to draw so that the selected one is visible.
 func windowStart(selected, total, rows int) int {
 	if total <= rows || selected < rows/2 {
