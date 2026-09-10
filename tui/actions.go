@@ -35,7 +35,7 @@ func (m browseModel) entryAction(msg tea.KeyMsg) (tea.Cmd, bool) {
 	return nil, false
 }
 
-// copyField puts one value on the clipboard and arranges for it to be cleared.
+// copyField puts one of the selected entry's values on the clipboard.
 func (m browseModel) copyField(what string, value func(*kdbx.Entry) (string, error)) tea.Cmd {
 	entry := m.currentEntry()
 	if entry == nil {
@@ -46,9 +46,12 @@ func (m browseModel) copyField(what string, value func(*kdbx.Entry) (string, err
 	if err != nil {
 		return status(statusBad, "%v", err)
 	}
+	return m.copyValue(fmt.Sprintf("%s of %s", what, entry.Title()), text)
+}
 
+// copyValue puts a value on the clipboard and arranges for it to be cleared.
+func (m browseModel) copyValue(what, text string) tea.Cmd {
 	timeout := m.options.ClipboardTimeout
-	title := entry.Title()
 
 	return func() tea.Msg {
 		if err := clipboard.Copy(context.Background(), text); err != nil {
@@ -59,13 +62,13 @@ func (m browseModel) copyField(what string, value func(*kdbx.Entry) (string, err
 			// up waiting for a timeout it started.
 			go clearClipboardAfter(timeout)
 			return statusMsg{
-				text:  sprintf("copied the %s of %s, clearing in %s", what, title, timeout),
+				text:  sprintf("copied the %s, clearing in %s", what, timeout),
 				kind:  statusGood,
 				until: time.Now().Add(timeout),
 			}
 		}
 		return statusMsg{
-			text:  sprintf("copied the %s of %s", what, title),
+			text:  sprintf("copied the %s", what),
 			kind:  statusGood,
 			until: time.Now().Add(6 * time.Second),
 		}

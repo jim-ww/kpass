@@ -33,6 +33,20 @@ func (m browseModel) changeKey(msg tea.KeyMsg) (browseModel, tea.Cmd, bool) {
 	case key.Matches(msg, k.Rename):
 		next, cmd := m.startRename()
 		return next, cmd, true
+	case key.Matches(msg, k.Restore):
+		next, cmd := m.startRestore()
+		return next, cmd, true
+	case key.Matches(msg, k.Move):
+		next, cmd := m.startMove()
+		return next, cmd, true
+	case key.Matches(msg, k.History):
+		next, cmd := m.startHistory()
+		return next, cmd, true
+	case key.Matches(msg, k.Export):
+		next, cmd := m.startExport()
+		return next, cmd, true
+	case key.Matches(msg, k.Generate):
+		return m, m.generateAndCopy(), true
 	}
 	return m, nil, false
 }

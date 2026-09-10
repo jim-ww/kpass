@@ -502,3 +502,183 @@ func TestNothingOverflows(t *testing.T) {
 		}
 	}
 }
+
+func TestMovingAnEntry(t *testing.T) {
+	m := newTestModel(t)
+	m = press(t, m, "tab")
+
+	entry := m.currentEntry()
+	if entry == nil {
+		t.Fatal("no entry is selected")
+	}
+	title := entry.Title()
+
+	m = press(t, m, "m")
+	picker, ok := m.overlay.(*pickerOverlay)
+	if !ok {
+		t.Fatalf("overlay = %T, want a picker", m.overlay)
+	}
+	if len(picker.items) == 0 {
+		t.Fatal("the picker offers no groups")
+	}
+
+	// Choose Personal, wherever it is in the list.
+	target := -1
+	for i, item := range picker.items {
+		if item.label == "Personal" {
+			target = i
+		}
+	}
+	if target < 0 {
+		t.Fatalf("the picker does not offer Personal: %+v", picker.items)
+	}
+	picker.index = target
+	m.overlay = picker
+
+	next, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = drain(t, next, cmd)
+
+	if _, err := m.db.Entry("Personal/" + title); err != nil {
+		t.Errorf("the entry did not move: %v", err)
+	}
+}
+
+func TestGoingBackToAPreviousVersion(t *testing.T) {
+	m := newTestModel(t)
+	m = press(t, m, "tab")
+
+	entry := m.currentEntry()
+	original := entry.Username()
+	entry.PushHistory()
+	entry.SetField(kdbx.FieldUsername, "changed")
+
+	m = press(t, m, "H")
+	picker, ok := m.overlay.(*pickerOverlay)
+	if !ok {
+		t.Fatalf("overlay = %T, want a picker", m.overlay)
+	}
+	if len(picker.items) != 1 {
+		t.Fatalf("the picker offers %d versions, want 1", len(picker.items))
+	}
+
+	next, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = drain(t, next, cmd)
+
+	if got := m.currentEntry().Username(); got != original {
+		t.Errorf("username = %q, want the previous %q", got, original)
+	}
+}
+
+func TestHistoryWithNothingToShow(t *testing.T) {
+	m := newTestModel(t)
+	m = press(t, m, "tab", "H")
+
+	if m.overlay != nil {
+		t.Error("a picker opened for an entry with no previous versions")
+	}
+	if !strings.Contains(m.View(), "no previous versions") {
+		t.Errorf("the view does not say there is nothing to show:\n%s", m.View())
+	}
+}
+
+func TestWritingOutAnAttachment(t *testing.T) {
+	m := newTestModel(t)
+	m = press(t, m, "tab")
+
+	entry := m.currentEntry()
+	if err := entry.AddAttachment("note.txt", []byte("attached")); err != nil {
+		t.Fatal(err)
+	}
+
+	// The file lands in the working directory, so the test gets one of its own.
+	t.Chdir(t.TempDir())
+
+	m = press(t, m, "x")
+	if _, ok := m.overlay.(*pickerOverlay); !ok {
+		t.Fatalf("overlay = %T, want a picker", m.overlay)
+	}
+
+	next, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = drain(t, next, cmd)
+
+	content, err := os.ReadFile("note.txt")
+	if err != nil {
+		t.Fatalf("the attachment was not written: %v", err)
+	}
+	if string(content) != "attached" {
+		t.Errorf("content = %q", content)
+	}
+
+	// A second write must not overwrite the first.
+	m = press(t, m, "x")
+	next, cmd = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = drain(t, next, cmd)
+	if _, err := os.Stat("note (2).txt"); err != nil {
+		t.Errorf("the second write did not find a free name: %v", err)
+	}
+}
+
+func TestPickerCancels(t *testing.T) {
+	m := newTestModel(t)
+	m = press(t, m, "tab", "m")
+
+	if m.overlay == nil {
+		t.Fatal("the picker did not open")
+	}
+	m = press(t, m, "esc")
+	if m.overlay != nil {
+		t.Error("escape did not close the picker")
+	}
+}
+
+func TestRestoringFromTheRecycleBin(t *testing.T) {
+	m := newTestModel(t)
+	m = press(t, m, "tab")
+
+	// The handle stops being valid the moment the entry moves, so what is
+	// needed later is read now.
+	entry := m.currentEntry()
+	original, title := entry.Path(), entry.Title()
+
+	// Delete it, which moves it to the recycle bin.
+	m = press(t, m, "d")
+	next, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("y")})
+	m = drain(t, next, cmd)
+
+	// Find it in the bin and take it back out.
+	binned, err := m.db.Entry(kdbx.RecycleBinName + "/" + title)
+	if err != nil {
+		t.Fatalf("the entry is not in the recycle bin: %v", err)
+	}
+	m.entries = []*kdbx.Entry{binned}
+	m.entryIndex = 0
+
+	next, cmd = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("R")})
+	m = drain(t, next, cmd)
+
+	if _, err := m.db.Entry(original); err != nil {
+		t.Errorf("the entry was not restored to where it came from: %v", err)
+	}
+}
+
+func TestRestoringSomethingNotInTheBin(t *testing.T) {
+	m := newTestModel(t)
+	m = press(t, m, "tab", "R")
+
+	if !strings.Contains(m.View(), "not in the recycle bin") {
+		t.Errorf("the view does not say why nothing happened:\n%s", m.View())
+	}
+}
+
+func TestGeneratingWithoutAnEntry(t *testing.T) {
+	m := newTestModel(t)
+
+	next, cmd := m.Update(tea.KeyMsg{Type: tea.KeyCtrlG})
+	m = drain(t, next, cmd)
+
+	// Without a clipboard tool there is nothing to copy to, so either outcome
+	// is fine as long as it says what happened.
+	if m.status.text == "" {
+		t.Error("generating said nothing at all")
+	}
+}

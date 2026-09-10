@@ -55,6 +55,18 @@ func (m browseModel) handleMouse(msg tea.MouseMsg) (browseModel, tea.Cmd) {
 		return m, m.copyTOTP()
 	}
 
+	// A custom field in the entry pane copies itself when clicked.
+	if entry := m.currentEntry(); entry != nil {
+		for f := range entry.Fields() {
+			if f.Standard() {
+				continue
+			}
+			if zone.Get("detail-field-" + f.Key).InBounds(msg) {
+				return m, m.copyValue(f.Key+" of "+entry.Title(), f.Value)
+			}
+		}
+	}
+
 	for i := range m.groups {
 		if !zone.Get(fmt.Sprintf("group-%d", i)).InBounds(msg) {
 			continue

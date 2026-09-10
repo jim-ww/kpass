@@ -347,7 +347,9 @@ func (m browseModel) detailLines(entry *kdbx.Entry, width int) []string {
 		if f.Protected && !m.reveal {
 			value = strings.Repeat("•", min(len([]rune(value)), 16))
 		}
-		field(f.Key, value, "")
+		// Custom fields are clickable too: an entry's extra fields are as
+		// worth copying as its password.
+		field(f.Key, value, "detail-field-"+f.Key)
 	}
 
 	if notes := entry.Notes(); notes != "" {

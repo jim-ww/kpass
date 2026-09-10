@@ -71,6 +71,7 @@ after it: `KPGO_DATABASE`, `KPGO_KEY_FILE`, `KPGO_BACKUP_COUNT`, and so on.
 | Reading | `ls`, `show`, `search`, `info`, `otp`, `clip`, `attachment`, `analyze`, `export` |
 | Writing | `add`, `edit`, `rm`, `mv`, `mkdir`, `rmdir`, `history`, `trash`, `import`, `merge`, `db`, `keyfile` |
 | Passwords | `generate`, `diceware`, `estimate` |
+| Elsewhere | `ui`, `agent`, `browser`, `ssh`, `type`, `config` |
 
 Some things worth knowing about:
 
@@ -90,6 +91,19 @@ Some things worth knowing about:
   a cost to match.
 
 Run `kpgo <command> --help` for the details of any of them.
+
+## The full screen interface
+
+```sh
+kpgo ui
+```
+
+Groups on the left, entries in the middle, the entry on the right, and a search
+that covers the whole database. Press `?` for the keys.
+
+Everything is clickable as well: groups fold, entries open, and a value in the
+entry pane copies itself. Copying clears the clipboard on the same timeout the
+`clip` command uses.
 
 ## Keeping it unlocked
 

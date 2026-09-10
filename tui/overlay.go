@@ -76,8 +76,11 @@ func (h *helpOverlay) View(width, height int) string {
 		}},
 		{"Changing things", [][2]string{
 			{"a e d", "add, edit, delete"},
+			{"m R", "move to a group, take out of the bin"},
+			{"H", "go back to a previous version"},
+			{"x", "write out an attachment"},
 			{"n r", "new group, rename group"},
-			{"ctrl+g", "generate a password"},
+			{"ctrl+g", "generate a password and copy it"},
 		}},
 		{"Everything else", [][2]string{
 			{"/", "search the whole database"},

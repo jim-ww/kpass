@@ -37,5 +37,9 @@ integration. No cgo anywhere, so cross-compilation stays trivial.
 
 ## TUI
 
-Only once the CLI is complete and tested. bubbletea + lipgloss + bubblezone,
-every action reachable by mouse as well as by key.
+- [x] three pane browser, search, entry detail
+- [x] add, edit, delete, move, new group, rename, restore from the bin
+- [x] previous versions, writing out attachments, generating passwords
+- [x] mouse throughout, and a layout that survives any terminal size
+- [ ] attachments: adding one from the interface
+- [ ] the database settings and the audit report

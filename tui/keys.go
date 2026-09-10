@@ -29,6 +29,10 @@ type keymap struct {
 	CopyOTP  key.Binding
 	Type     key.Binding
 
+	Restore  key.Binding
+	Move     key.Binding
+	History  key.Binding
+	Export   key.Binding
 	Add      key.Binding
 	Edit     key.Binding
 	Delete   key.Binding
@@ -66,6 +70,10 @@ func defaultKeys() keymap {
 		CopyOTP:  key.NewBinding(key.WithKeys("o"), key.WithHelp("o", "copy one-time password")),
 		Type:     key.NewBinding(key.WithKeys("T"), key.WithHelp("T", "auto-type")),
 
+		Restore:  key.NewBinding(key.WithKeys("R"), key.WithHelp("R", "take out of the recycle bin")),
+		Move:     key.NewBinding(key.WithKeys("m"), key.WithHelp("m", "move to another group")),
+		History:  key.NewBinding(key.WithKeys("H"), key.WithHelp("H", "previous versions")),
+		Export:   key.NewBinding(key.WithKeys("x"), key.WithHelp("x", "write out an attachment")),
 		Add:      key.NewBinding(key.WithKeys("a"), key.WithHelp("a", "add entry")),
 		Edit:     key.NewBinding(key.WithKeys("e"), key.WithHelp("e", "edit")),
 		Delete:   key.NewBinding(key.WithKeys("d", "delete"), key.WithHelp("d", "delete")),
