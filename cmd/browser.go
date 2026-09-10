@@ -20,7 +20,7 @@ func newBrowserCmd(v *viper.Viper) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "browser",
 		Short:   "Set up the KeePassXC browser extension to use kpgo",
-		GroupID: groupUtil,
+		GroupID: groupSetup,
 		Long: `Connect the keepassxc-browser extension to kpgo.
 
 The extension talks to a small program the browser starts, which relays to the

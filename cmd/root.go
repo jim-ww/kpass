@@ -75,6 +75,7 @@ or the "database" key of the configuration file, in that order.`,
 		&cobra.Group{ID: groupRead, Title: "Reading:"},
 		&cobra.Group{ID: groupWrite, Title: "Writing:"},
 		&cobra.Group{ID: groupUtil, Title: "Passwords:"},
+		&cobra.Group{ID: groupSetup, Title: "Setting up:"},
 	)
 	root.AddCommand(
 		newListCmd(v),
@@ -117,6 +118,7 @@ const (
 	groupRead  = "read"
 	groupWrite = "write"
 	groupUtil  = "util"
+	groupSetup = "setup"
 )
 
 func initConfig(v *viper.Viper, cmd *cobra.Command) error {

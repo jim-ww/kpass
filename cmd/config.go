@@ -19,7 +19,7 @@ from.
 Every setting can come from a flag, from an environment variable named after it
 with a KPGO_ prefix, or from the configuration file, in that order. This is the
 quickest way to find out which one won.`,
-		GroupID: groupUtil,
+		GroupID: groupSetup,
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			out := cmd.OutOrStdout()

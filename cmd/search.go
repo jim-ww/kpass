@@ -14,7 +14,7 @@ func newSearchCmd(v *viper.Viper) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "search [term]",
 		Aliases: []string{"find"},
-		Short:   "Find entries by title, username, URL or notes",
+		Short:   "Find entries by title, username, URL, notes or tags",
 		Long: `Print the path of every entry whose title, username, URL or notes contains
 the term, compared without regard to case. Passwords are never searched.`,
 		GroupID: groupRead,

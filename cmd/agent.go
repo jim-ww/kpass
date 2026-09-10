@@ -34,7 +34,7 @@ runtime directory, readable only by you.
 
 Run it under your service manager, or from a terminal you leave open. Only one
 runs at a time.`,
-		GroupID: groupUtil,
+		GroupID: groupSetup,
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			bindPrefixed(v, cmd.Flags(), prefixAgent)

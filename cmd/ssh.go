@@ -24,7 +24,7 @@ A key lives in an entry's attachment and is unlocked with that entry's password,
 so it gets the same protection as everything else in the database instead of
 sitting unencrypted in ~/.ssh. This is the same arrangement KeePassXC's agent
 integration uses, so the two read each other's entries.`,
-		GroupID: groupUtil,
+		GroupID: groupSetup,
 	}
 	cmd.AddCommand(newSSHListCmd(v), newSSHAddCmd(v), newSSHRemoveCmd(v))
 	return cmd
