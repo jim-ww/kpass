@@ -195,6 +195,11 @@ func DecodeSecret(s string) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("secret is not valid base32: %w", err)
 	}
+	if len(secret) == 0 {
+		// A single base32 character carries five bits, which is not a byte and
+		// not a secret.
+		return nil, fmt.Errorf("secret %q is too short to be one", s)
+	}
 	return secret, nil
 }
 

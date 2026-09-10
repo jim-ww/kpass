@@ -30,7 +30,8 @@ func Parse(s string) (Config, error) {
 		if err != nil {
 			return Config{}, err
 		}
-		return Config{Kind: TOTP, Secret: secret}, nil
+		c := Config{Kind: TOTP, Secret: secret}
+		return c, c.Validate()
 	}
 }
 
