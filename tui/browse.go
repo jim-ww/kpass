@@ -1,0 +1,185 @@
+package tui
+
+import (
+	"strings"
+
+	"github.com/charmbracelet/bubbles/textinput"
+	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/jim/kpgo/kdbx"
+)
+
+// pane is which part of the browser has the keyboard.
+type pane int
+
+const (
+	paneGroups pane = iota
+	paneEntries
+	paneDetail
+)
+
+func (p pane) String() string {
+	switch p {
+	case paneGroups:
+		return "Groups"
+	case paneEntries:
+		return "Entries"
+	default:
+		return "Entry"
+	}
+}
+
+// groupRow is one line of the group tree, flattened for display.
+type groupRow struct {
+	group    *kdbx.Group
+	depth    int
+	expanded bool
+	children bool
+}
+
+// browseModel is the main screen: groups on the left, entries in the middle,
+// the selected entry on the right.
+type browseModel struct {
+	options Options
+	theme   theme
+	keys    keymap
+	db      *kdbx.DB
+
+	groups    []groupRow
+	collapsed map[string]bool
+	entries   []*kdbx.Entry
+
+	focus      pane
+	groupIndex int
+	entryIndex int
+	detailTop  int
+
+	searching bool
+	search    textinput.Model
+
+	reveal bool
+	status statusMsg
+
+	overlay overlay
+
+	width, height int
+}
+
+func newBrowse(o Options, t theme, k keymap, db *kdbx.DB) browseModel {
+	search := textinput.New()
+	search.Placeholder = "search titles, usernames, URLs, notes and tags"
+	search.Prompt = "/ "
+
+	m := browseModel{
+		options:   o,
+		theme:     t,
+		keys:      k,
+		db:        db,
+		collapsed: map[string]bool{},
+		search:    search,
+	}
+	m.rebuildGroups()
+	m.rebuildEntries()
+	return m
+}
+
+func (m browseModel) Init() tea.Cmd { return nil }
+
+func (m browseModel) resize(width, height int) browseModel {
+	m.width, m.height = width, height
+	m.search.Width = max(width-8, 20)
+	return m
+}
+
+// rebuildGroups flattens the tree into the rows on screen, honouring which
+// groups the user has collapsed.
+func (m *browseModel) rebuildGroups() {
+	root, err := m.db.Root()
+	if err != nil {
+		m.groups = nil
+		return
+	}
+
+	m.groups = []groupRow{{group: root, depth: 0, expanded: true, children: hasChildren(root)}}
+	m.appendChildren(root, 1)
+
+	if m.groupIndex >= len(m.groups) {
+		m.groupIndex = max(len(m.groups)-1, 0)
+	}
+}
+
+func (m *browseModel) appendChildren(g *kdbx.Group, depth int) {
+	for child := range g.Groups() {
+		expanded := !m.collapsed[child.Path()]
+		m.groups = append(m.groups, groupRow{
+			group:    child,
+			depth:    depth,
+			expanded: expanded,
+			children: hasChildren(child),
+		})
+		if expanded {
+			m.appendChildren(child, depth+1)
+		}
+	}
+}
+
+func hasChildren(g *kdbx.Group) bool {
+	for range g.Groups() {
+		return true
+	}
+	return false
+}
+
+// rebuildEntries fills the middle pane: the selected group's entries, or the
+// matches when a search is in effect.
+func (m *browseModel) rebuildEntries() {
+	m.entries = nil
+
+	switch group := m.currentGroup(); {
+	case strings.TrimSpace(m.search.Value()) != "":
+		m.entries = m.db.Search(strings.TrimSpace(m.search.Value()))
+	case group == nil:
+	case group.Path() == "":
+		// The top of the tree holds nothing directly in most databases, so it
+		// stands for everything rather than for nothing.
+		for entry := range m.db.Entries() {
+			m.entries = append(m.entries, entry)
+		}
+	default:
+		for entry := range group.Entries() {
+			m.entries = append(m.entries, entry)
+		}
+	}
+
+	if m.entryIndex >= len(m.entries) {
+		m.entryIndex = max(len(m.entries)-1, 0)
+	}
+	m.detailTop = 0
+}
+
+func (m browseModel) currentGroup() *kdbx.Group {
+	if m.groupIndex < 0 || m.groupIndex >= len(m.groups) {
+		return nil
+	}
+	return m.groups[m.groupIndex].group
+}
+
+func (m browseModel) currentEntry() *kdbx.Entry {
+	if m.entryIndex < 0 || m.entryIndex >= len(m.entries) {
+		return nil
+	}
+	return m.entries[m.entryIndex]
+}
+
+// searching reflects whether the middle pane is showing search results rather
+// than a group's contents.
+// showingEverything reports whether the middle pane is the whole database
+// rather than one group's contents.
+func (m browseModel) showingEverything() bool {
+	group := m.currentGroup()
+	return !m.inSearch() && group != nil && group.Path() == ""
+}
+
+func (m browseModel) inSearch() bool {
+	return strings.TrimSpace(m.search.Value()) != ""
+}

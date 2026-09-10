@@ -33,7 +33,7 @@ func addEntryFlags(f *pflag.FlagSet) {
 	f.BoolP("password-prompt", "p", false, "ask for the password")
 	f.BoolP("generate", "g", false, "generate the password")
 
-	f.IntP("length", "L", 24, "length of a generated password")
+	f.IntP("length", "L", defaultGeneratedLength, "length of a generated password")
 	f.BoolP("lower", "l", false, "use lowercase letters when generating")
 	f.BoolP("upper", "U", false, "use uppercase letters when generating")
 	f.BoolP("numeric", "n", false, "use digits when generating")

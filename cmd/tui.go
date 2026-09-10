@@ -1,0 +1,64 @@
+package cmd
+
+import (
+	"fmt"
+	"time"
+
+	"github.com/jim/kpgo/tui"
+	"github.com/spf13/cobra"
+	"github.com/spf13/viper"
+)
+
+func newUICmd(v *viper.Viper) *cobra.Command {
+	cmd := &cobra.Command{
+		Use:     "ui",
+		Aliases: []string{"tui", "browse"},
+		Short:   "Browse the database in a full screen interface",
+		Long: `Open the database in a browser you can drive from the keyboard, with the
+mouse, or both.
+
+Press ? inside it for the keys. Everything on screen is clickable: groups fold
+and unfold, entries open, and a value in the entry pane copies itself.`,
+		GroupID: groupRead,
+		Args:    cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			bindPrefixed(v, cmd.Flags(), prefixClipboard)
+
+			s := newSession(cmd, v)
+
+			configured := v.GetString(keyDatabase)
+			if configured == "" {
+				return fmt.Errorf("no database given: use --database, KPGO_DATABASE, or the configuration file")
+			}
+			path, err := absolutePath(configured)
+			if err != nil {
+				return err
+			}
+
+			options := tui.Options{
+				Path:             configured,
+				Unlock:           s.unlockFunc(path),
+				Save:             s.save,
+				Lock:             s.lockAgent,
+				ClipboardTimeout: v.GetDuration(key(prefixClipboard, "timeout")),
+				Generator:        configuredGenerator(v),
+				AutoTypeSequence: v.GetString(key(prefixAutotype, "sequence")),
+			}
+
+			// An unlocked agent means going straight to the browser rather
+			// than asking for something it already knows.
+			if s.heldByAgent(path) {
+				db, err := s.open()
+				if err != nil {
+					return err
+				}
+				options.DB = db
+			}
+
+			return tui.Run(cmd.Context(), options)
+		},
+	}
+
+	cmd.Flags().DurationP("timeout", "t", 10*time.Second, "clear the clipboard this long after copying; 0 to leave it")
+	return cmd
+}

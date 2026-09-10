@@ -98,3 +98,37 @@ func (s *session) save(db *kdbx.DB) error {
 func openDatabase(cmd *cobra.Command, v *viper.Viper) (*kdbx.DB, error) {
 	return newSession(cmd, v).open()
 }
+
+// unlockFunc returns a function the interface can call with a passphrase,
+// which is how a full screen interface asks for one without this package
+// knowing anything about how it draws.
+func (s *session) unlockFunc(path string) func([]byte) (*kdbx.DB, error) {
+	keyFile := s.v.GetString(keyKeyFile)
+
+	return func(passphrase []byte) (*kdbx.DB, error) {
+		creds := kdbx.Credentials{Password: passphrase, KeyFile: keyFile}
+		if creds.KeyFile != "" {
+			resolved, err := absolutePath(creds.KeyFile)
+			if err != nil {
+				return nil, err
+			}
+			creds.KeyFile = resolved
+		}
+		defer creds.Wipe()
+
+		var opts []kdbx.OpenOption
+		if s.agent != nil {
+			opts = append(opts, kdbx.WithKeyStore(s.agent))
+		}
+		return kdbx.Open(path, creds, opts...)
+	}
+}
+
+// lockAgent makes the agent forget the keys, for a lock command in the
+// interface.
+func (s *session) lockAgent() error {
+	if s.agent == nil {
+		return nil
+	}
+	return s.agent.Lock()
+}
