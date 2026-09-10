@@ -13,6 +13,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"sync"
 
@@ -83,16 +84,30 @@ type Server struct {
 }
 
 // SocketPath returns where the extension's relay expects to find the socket.
+//
+// The location is not a choice: the extension has it built in, and it differs
+// by platform. On Windows it is a named pipe rather than a socket, which this
+// package does not speak yet.
 func SocketPath() (string, error) {
-	dir := os.Getenv("XDG_RUNTIME_DIR")
-	if dir == "" {
-		cache, err := os.UserCacheDir()
-		if err != nil {
-			return "", fmt.Errorf("locating a directory for the browser socket: %w", err)
+	switch runtime.GOOS {
+	case "windows":
+		return "", fmt.Errorf("browser integration is not supported on Windows yet: the extension expects a named pipe there, not a socket")
+
+	case "darwin":
+		// KeePassXC listens in the per-user temporary directory on macOS.
+		return filepath.Join(os.TempDir(), SocketName), nil
+
+	default:
+		dir := os.Getenv("XDG_RUNTIME_DIR")
+		if dir == "" {
+			cache, err := os.UserCacheDir()
+			if err != nil {
+				return "", fmt.Errorf("locating a directory for the browser socket: %w", err)
+			}
+			dir = cache
 		}
-		dir = cache
+		return filepath.Join(dir, SocketName), nil
 	}
-	return filepath.Join(dir, SocketName), nil
 }
 
 // Run listens until the context is cancelled.

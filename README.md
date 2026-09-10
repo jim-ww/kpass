@@ -160,7 +160,8 @@ systemctl --user enable --now kpgo-agent
 
 The keepassxc-browser extension can fill passwords from a database kpgo holds
 open. kpgo answers on the socket KeePassXC uses, because the extension has that
-name built in, so the two cannot serve it at the same time.
+name built in, so the two cannot serve it at the same time. Linux and macOS
+only for now: on Windows the extension talks to a named pipe instead.
 
 ```sh
 kpgo browser install          # or: kpgo browser install firefox chrome

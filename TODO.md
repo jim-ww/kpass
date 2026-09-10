@@ -51,3 +51,6 @@ integration. No cgo anywhere, so cross-compilation stays trivial.
 - The browser protocol is implemented from the extension's side of the wire and
   tested against a client written here. It still needs trying against the real
   keepassxc-browser on a machine with a browser.
+- Browser integration works on Linux and macOS. On Windows the extension talks
+  to a named pipe rather than a socket, which would need a Windows-only
+  listener.
