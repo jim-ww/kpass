@@ -106,6 +106,7 @@ or the "database" key of the configuration file, in that order.`,
 		newProxyCmd(v),
 		newCopyCmd(v),
 		newConfigCmd(v),
+		newSSHCmd(v),
 	)
 	return root
 }

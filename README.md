@@ -133,6 +133,19 @@ browser:
     zenity --question --text="Allow $KPGO_BROWSER to read credentials for $KPGO_URL?"
 ```
 
+## SSH keys
+
+An SSH private key can live in an entry's attachment, unlocked by that entry's
+password, instead of sitting unencrypted in `~/.ssh`. It is the same arrangement
+KeePassXC's agent integration uses, so the two read each other's entries.
+
+```sh
+kpgo ssh ls                      # keys the database holds
+kpgo ssh add                     # hand them all to your SSH agent
+kpgo ssh add Keys/Server -t 1h   # just this one, forgotten after an hour
+kpgo ssh rm
+```
+
 ## Shell completion
 
 ```sh

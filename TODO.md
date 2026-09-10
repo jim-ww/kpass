@@ -31,7 +31,7 @@ integration. No cgo anywhere, so cross-compilation stays trivial.
 - [x] key agent: holds composite and derived keys, auto-locks when idle, single instance
 - [x] browser integration: kpxc protocol, native messaging proxy, associations
       (needs verifying against the real extension on a machine with a browser)
-- [ ] SSH agent
+- [x] SSH agent: keys from attachments, unlocked with the entry password
 
 ## TUI
 
