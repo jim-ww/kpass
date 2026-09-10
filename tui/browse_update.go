@@ -208,19 +208,35 @@ func (m browseModel) moveEntries(msg tea.KeyMsg) (browseModel, tea.Cmd) {
 	}
 
 	m.detailTop = 0
+	m.detailIndex = 0
 	return m, nil
 }
 
+// moveDetail moves a cursor over the entry's values rather than scrolling the
+// pane, so that every value the mouse can copy has a key that copies it too.
 func (m browseModel) moveDetail(msg tea.KeyMsg) (browseModel, tea.Cmd) {
 	k := m.keys
 
+	count := 0
+	if entry := m.currentEntry(); entry != nil {
+		count = len(copyableRows(m.detailRows(entry)))
+	}
+
 	switch {
 	case key.Matches(msg, k.Up):
-		m.detailTop = max(m.detailTop-1, 0)
+		m.detailIndex = max(m.detailIndex-1, 0)
 	case key.Matches(msg, k.Down):
-		m.detailTop++
+		m.detailIndex = min(m.detailIndex+1, max(count-1, 0))
 	case key.Matches(msg, k.Top):
-		m.detailTop = 0
+		m.detailIndex = 0
+	case key.Matches(msg, k.Bottom):
+		m.detailIndex = max(count-1, 0)
+	case key.Matches(msg, k.PageUp):
+		m.detailTop = max(m.detailTop-m.pageSize(), 0)
+	case key.Matches(msg, k.PageDown):
+		m.detailTop += m.pageSize()
+	case key.Matches(msg, k.Open):
+		return m, m.copyDetail()
 	case key.Matches(msg, k.Left), key.Matches(msg, k.Back):
 		m.focus = paneEntries
 	}

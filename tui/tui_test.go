@@ -883,3 +883,69 @@ func TestLossyDatabaseIsReadOnly(t *testing.T) {
 		t.Error("the edit form did not open on a writable database")
 	}
 }
+
+// TestCopyingFromTheEntryPane covers the keyboard half of what the mouse can
+// do there: a cursor over the values, and enter to copy the one under it.
+func TestCopyingFromTheEntryPane(t *testing.T) {
+	m := newTestModel(t)
+	m = press(t, m, "tab", "tab")
+
+	if m.focus != paneDetail {
+		t.Fatalf("focus = %v, want the entry pane", m.focus)
+	}
+
+	entry := m.currentEntry()
+	rows := m.detailRows(entry)
+	copyable := copyableRows(rows)
+	if len(copyable) < 3 {
+		t.Fatalf("the entry offers %d values to copy, want its username, password and URL", len(copyable))
+	}
+
+	// The cursor starts on the first value and moves over them.
+	if got := rows[m.detailCursorRow(rows)].what; got != "username" {
+		t.Errorf("the cursor starts on %q, want the username", got)
+	}
+	m = press(t, m, "j")
+	if got := rows[m.detailCursorRow(rows)].what; got != "password" {
+		t.Errorf("the cursor moved to %q, want the password", got)
+	}
+
+	// It does not run off either end.
+	for range 20 {
+		m = press(t, m, "j")
+	}
+	if m.detailIndex != len(copyable)-1 {
+		t.Errorf("the cursor ran to %d, want it to stop at %d", m.detailIndex, len(copyable)-1)
+	}
+	for range 20 {
+		m = press(t, m, "k")
+	}
+	if m.detailIndex != 0 {
+		t.Errorf("the cursor ran back to %d, want it to stop at 0", m.detailIndex)
+	}
+
+	// The highlighted value is visible as such.
+	if !strings.Contains(m.View(), entry.Username()) {
+		t.Errorf("the entry pane does not show the value under the cursor:\n%s", m.View())
+	}
+}
+
+func TestEntryPaneShowsEverything(t *testing.T) {
+	m := newTestModel(t)
+	m = press(t, m, "tab")
+
+	entry := m.currentEntry()
+	entry.SetField("Environment", "production")
+	entry.SetTags([]string{"work"})
+	if err := entry.AddAttachment("note.txt", []byte("hello")); err != nil {
+		t.Fatal(err)
+	}
+	entry.SetField(kdbx.FieldNotes, "first line\nsecond line")
+
+	view := m.View()
+	for _, want := range []string{"Environment", "production", "work", "note.txt", "second line"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("the entry pane is missing %q:\n%s", want, view)
+		}
+	}
+}

@@ -65,7 +65,7 @@ func (h *helpOverlay) View(width, height int) string {
 			{"tab", "next pane"},
 			{"g G", "first, last"},
 			{"pgup pgdn", "page"},
-			{"enter", "open"},
+			{"enter", "open, or copy the value under the cursor"},
 		}},
 		{"Using an entry", [][2]string{
 			{"c", "copy the password"},

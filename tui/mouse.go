@@ -41,29 +41,25 @@ func (m browseModel) handleMouse(msg tea.MouseMsg) (browseModel, tea.Cmd) {
 		return m, textinput.Blink
 	case zone.Get("hint-quit").InBounds(msg):
 		return m, tea.Quit
-	case zone.Get("hint-copy").InBounds(msg), zone.Get("detail-password").InBounds(msg):
+	case zone.Get("hint-copy").InBounds(msg):
 		return m, m.copyPassword()
 	case zone.Get("hint-add").InBounds(msg):
 		return m.startAdd()
 	case zone.Get("hint-edit").InBounds(msg):
 		return m.startEdit()
-	case zone.Get("detail-username").InBounds(msg):
-		return m, m.copyUsername()
-	case zone.Get("detail-url").InBounds(msg):
-		return m, m.copyURL()
-	case zone.Get("detail-totp").InBounds(msg):
-		return m, m.copyTOTP()
 	}
 
-	// A custom field in the entry pane copies itself when clicked.
+	// Any value in the entry pane copies itself when clicked, and the cursor
+	// moves to it so the keyboard and the mouse agree about where you are.
 	if entry := m.currentEntry(); entry != nil {
-		for f := range entry.Fields() {
-			if f.Standard() {
+		rows := m.detailRows(entry)
+		for at, row := range copyableRows(rows) {
+			if !zone.Get(rows[row].zone).InBounds(msg) {
 				continue
 			}
-			if zone.Get("detail-field-" + f.Key).InBounds(msg) {
-				return m, m.copyValue(f.Key+" of "+entry.Title(), f.Value)
-			}
+			m.focus = paneDetail
+			m.detailIndex = at
+			return m, m.copyValue(rows[row].what+" of "+entry.Title(), rows[row].copy)
 		}
 	}
 

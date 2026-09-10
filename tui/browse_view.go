@@ -3,7 +3,6 @@ package tui
 import (
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/charmbracelet/lipgloss"
 	zone "github.com/lrstanley/bubblezone"
@@ -290,7 +289,7 @@ func (m browseModel) viewDetail(width, height int) string {
 	}
 
 	inner := max(width-4, 1)
-	lines := m.detailLines(entry, inner)
+	lines := m.renderDetail(m.detailRows(entry), inner)
 
 	rows := max(height-3, 1)
 	if m.detailTop > max(len(lines)-rows, 0) {
@@ -301,89 +300,6 @@ func (m browseModel) viewDetail(width, height int) string {
 	}
 
 	return m.paneBox(paneDetail, width, height, entry.Title(), lines)
-}
-
-// detailLines renders everything worth knowing about an entry, with the values
-// that are secret hidden unless the user asked to see them.
-func (m browseModel) detailLines(entry *kdbx.Entry, width int) []string {
-	t := m.theme
-	var lines []string
-
-	field := func(name, value string, mark string) {
-		if value == "" {
-			return
-		}
-		rendered := t.label.Render(pad(name+":", 10)) + value
-		if mark != "" {
-			rendered = zone.Mark(mark, rendered)
-		}
-		lines = append(lines, wrapLines(rendered, width, t.label.Render(pad("", 10)))...)
-	}
-
-	field("Username", entry.Username(), "detail-username")
-
-	password := entry.Password()
-	if password != "" {
-		shown := strings.Repeat("•", min(len([]rune(password)), 16))
-		if m.reveal {
-			shown = password
-		}
-		field("Password", shown, "detail-password")
-	}
-
-	field("URL", entry.URL(), "detail-url")
-
-	if config, err := entry.TOTP(); err == nil {
-		code, err := config.Generate(time.Now())
-		if err == nil {
-			remaining := time.Until(config.ValidUntil(time.Now())).Round(time.Second)
-			field("One-time", fmt.Sprintf("%s %s", code, t.dim.Render(fmt.Sprintf("(%s)", remaining))), "detail-totp")
-		}
-	}
-
-	if tags := entry.Tags(); len(tags) > 0 {
-		field("Tags", strings.Join(tags, ", "), "")
-	}
-
-	for f := range entry.Fields() {
-		if f.Standard() || kdbx.IsTOTPField(f.Key) {
-			continue
-		}
-		value := f.Value
-		if f.Protected && !m.reveal {
-			value = strings.Repeat("•", min(len([]rune(value)), 16))
-		}
-		// Custom fields are clickable too: an entry's extra fields are as
-		// worth copying as its password.
-		field(f.Key, value, "detail-field-"+f.Key)
-	}
-
-	if notes := entry.Notes(); notes != "" {
-		lines = append(lines, "", t.label.Render("Notes"))
-		for _, line := range strings.Split(notes, "\n") {
-			lines = append(lines, wrapLines(line, width, "")...)
-		}
-	}
-
-	if attachments, err := entry.Attachments(); err == nil && len(attachments) > 0 {
-		lines = append(lines, "", t.label.Render("Attachments"))
-		for _, a := range attachments {
-			lines = append(lines, fmt.Sprintf("  %s %s", a.Name, t.dim.Render(fmt.Sprintf("%d bytes", a.Size))))
-		}
-	}
-
-	lines = append(lines, "")
-	if at, ok := entry.Expires(); ok {
-		style := t.dim
-		label := "Expires"
-		if entry.Expired() {
-			style, label = t.warn, "Expired"
-		}
-		lines = append(lines, style.Render(fmt.Sprintf("%s %s", label, at.Local().Format("2006-01-02 15:04"))))
-	}
-	lines = append(lines, t.dim.Render("Changed "+entry.Modified().Local().Format("2006-01-02 15:04")))
-
-	return lines
 }
 
 // dimUnless renders a detail quietly, except on a highlighted row where quiet

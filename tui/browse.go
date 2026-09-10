@@ -49,10 +49,11 @@ type browseModel struct {
 	collapsed map[string]bool
 	entries   []*kdbx.Entry
 
-	focus      pane
-	groupIndex int
-	entryIndex int
-	detailTop  int
+	focus       pane
+	groupIndex  int
+	entryIndex  int
+	detailTop   int
+	detailIndex int
 
 	searching bool
 	search    textinput.Model
