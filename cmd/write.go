@@ -203,12 +203,18 @@ asked about first unless --force is given.`,
 
 func newMoveCmd(v *viper.Viper) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:     "mv <entry|group> <group>",
-		Aliases: []string{"move"},
-		Short:   "Move an entry or a group",
-		Long: `Move an entry or a group into another group.
+		Use:     "mv <entry|group> <destination>",
+		Aliases: []string{"move", "rename"},
+		Short:   "Move or rename an entry or a group",
+		Long: `Move an entry or a group somewhere else, or give it a new name.
 
-The destination group must already exist; use mkdir to create it.`,
+If the destination is an existing group, the thing keeps its name and goes into
+it. Otherwise the last element of the destination is the new name, and the group
+above it has to exist already — use mkdir to make one.
+
+  kpgo mv Work/Example Personal        move it, same name
+  kpgo mv Work/Example Work/Renamed    rename it where it is
+  kpgo mv Work/Servers Archive/Hosts   move and rename a group`,
 		GroupID: groupWrite,
 		Args:    cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -217,33 +223,80 @@ The destination group must already exist; use mkdir to create it.`,
 			if err != nil {
 				return err
 			}
-			dst, err := db.Group(args[1])
+
+			source, destination := args[0], args[1]
+			moved, err := move(db, source, destination)
 			if err != nil {
 				return err
 			}
-
-			source := args[0]
-			if entry, err := db.Entry(source); err == nil {
-				if err := entry.MoveTo(dst); err != nil {
-					return err
-				}
-				fmt.Fprintf(cmd.ErrOrStderr(), "Moved %s to %s\n", source, entry.Path())
-			} else {
-				group, gerr := db.Group(source)
-				if gerr != nil {
-					return err
-				}
-				if err := group.MoveTo(dst); err != nil {
-					return err
-				}
-				fmt.Fprintf(cmd.ErrOrStderr(), "Moved %s to %s\n", source, group.Path())
+			if err := s.save(db); err != nil {
+				return err
 			}
-			return s.save(db)
+
+			fmt.Fprintf(cmd.ErrOrStderr(), "Moved %s to %s\n", source, moved)
+			return nil
 		},
 	}
 
 	cmd.ValidArgsFunction = completeEntriesThenGroups(v)
 	return cmd
+}
+
+// move works out what is being moved and where, and does it. The destination
+// names either a group to go into or the new path to take, which is how mv
+// behaves everywhere else.
+func move(db *kdbx.DB, source, destination string) (string, error) {
+	into, err := db.Group(destination)
+	rename := ""
+	if err != nil {
+		parent, name := splitEntryPath(destination)
+		if name == "" {
+			return "", fmt.Errorf("%q does not name a destination", destination)
+		}
+		if into, err = db.Group(parent); err != nil {
+			return "", fmt.Errorf("no group %q to move into; use \"kpgo mkdir %s\" first", parent, parent)
+		}
+		rename = name
+	}
+
+	if entry, err := db.Entry(source); err == nil {
+		if err := entry.MoveTo(into); err != nil {
+			return "", err
+		}
+		if rename != "" {
+			entry.SetField(kdbx.FieldTitle, rename)
+		}
+		return entry.Path(), nil
+	}
+
+	group, err := db.Group(source)
+	if err != nil {
+		return "", fmt.Errorf("nothing called %q to move", source)
+	}
+	if rename != "" && group.Path() == parentOf(into.Path(), group.Name()) {
+		// Only the name is changing, and it is changing where it already is.
+		if err := group.Rename(rename); err != nil {
+			return "", err
+		}
+		return group.Path(), nil
+	}
+	if err := group.MoveTo(into); err != nil {
+		return "", err
+	}
+	if rename != "" {
+		if err := group.Rename(rename); err != nil {
+			return "", err
+		}
+	}
+	return group.Path(), nil
+}
+
+// parentOf is the path a child of this group would have.
+func parentOf(parent, name string) string {
+	if parent == "" {
+		return name
+	}
+	return parent + kdbx.PathSeparator + name
 }
 
 func newMkdirCmd(v *viper.Viper) *cobra.Command {

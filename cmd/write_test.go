@@ -283,6 +283,40 @@ func TestMoveGroup(t *testing.T) {
 	}
 }
 
+func TestRenameByMoving(t *testing.T) {
+	db := writable(t)
+
+	// A destination that is not a group renames, the way mv does everywhere.
+	if _, _, err := runInput(t, db, "", "mv", "Work/Example", "Work/Renamed"); err != nil {
+		t.Fatalf("mv = %v", err)
+	}
+	if _, err := run(t, db, "show", "Work/Renamed"); err != nil {
+		t.Errorf("the entry was not renamed: %v", err)
+	}
+
+	// A group renames the same way, and its contents come along.
+	if _, _, err := runInput(t, db, "", "mv", "Work/Servers", "Work/Machines"); err != nil {
+		t.Fatalf("mv = %v", err)
+	}
+	if _, err := run(t, db, "show", "Work/Machines/host1"); err != nil {
+		t.Errorf("the group was not renamed: %v", err)
+	}
+
+	// Moving and renaming at once.
+	if _, _, err := runInput(t, db, "", "mv", "Work/Renamed", "Personal/Elsewhere"); err == nil {
+		t.Error("mv invented a group that does not exist")
+	}
+	if _, _, err := runInput(t, db, "", "mkdir", "Personal"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := runInput(t, db, "", "mv", "Work/Renamed", "Personal/Elsewhere"); err != nil {
+		t.Fatalf("mv = %v", err)
+	}
+	if _, err := run(t, db, "show", "Personal/Elsewhere"); err != nil {
+		t.Errorf("the entry is not at its new path: %v", err)
+	}
+}
+
 func TestMoveUnknownSource(t *testing.T) {
 	db := writable(t)
 
