@@ -387,3 +387,90 @@ func assertKeePassXCOpensEntry(t *testing.T, path, pass, entry, wantPassword str
 		t.Errorf("keepassxc-cli read %q, want %q", got, wantPassword)
 	}
 }
+
+// TestKDBX31WritesFormattedTimes checks the one thing that differs between the
+// two format versions in the XML itself: KDBX 3.1 spells times out, KDBX 4
+// stores them as a binary stamp. Getting it wrong produces a file this program
+// can read and other clients cannot.
+func TestKDBX31WritesFormattedTimes(t *testing.T) {
+	tests := []struct {
+		version   string
+		formatted bool
+	}{
+		{KDBX31, true},
+		{KDBX41, false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.version, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "times.kdbx")
+			opts := CreateOptions{Version: tt.version, Iterations: 1, Memory: 8 * 1024 * 1024, Parallelism: 1}
+			if tt.version == KDBX31 {
+				opts.Iterations = 1000
+			}
+
+			db, err := Create(path, Credentials{Password: []byte("pw")}, opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			root, err := db.Root()
+			if err != nil {
+				t.Fatal(err)
+			}
+			entry, err := root.AddEntry("Example")
+			if err != nil {
+				t.Fatal(err)
+			}
+			entry.SetExpiry(time.Now().Add(time.Hour))
+			if err := db.Save(); err != nil {
+				t.Fatal(err)
+			}
+
+			db, err = Open(path, Credentials{Password: []byte("pw")})
+			if err != nil {
+				t.Fatal(err)
+			}
+			xml := string(xmlSection(db.Raw().Content.RawData))
+
+			// A spelled out time contains the date; a binary stamp does not.
+			spelled := strings.Contains(xml, "<CreationTime>"+time.Now().UTC().Format("2006-01-02"))
+			if spelled != tt.formatted {
+				t.Errorf("KDBX %s writes spelled out times = %v, want %v", tt.version, spelled, tt.formatted)
+			}
+		})
+	}
+}
+
+// TestExpirySurvivesASave is a regression test: the library's own time
+// formatting option clears every expiry flag it walks past, so this package
+// does that walk itself.
+func TestExpirySurvivesASave(t *testing.T) {
+	db := openFixture(t)
+
+	entry, err := db.Entry("Work/Example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Now().Add(24 * time.Hour).Truncate(time.Second)
+	entry.SetExpiry(at)
+
+	if err := db.Save(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := Open(db.Path(), creds())
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry, err = reopened.Entry("Work/Example")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got, ok := entry.Expires()
+	if !ok {
+		t.Fatal("the expiry did not survive a save")
+	}
+	if !got.Equal(at) {
+		t.Errorf("expiry = %v, want %v", got, at)
+	}
+}

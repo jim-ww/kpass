@@ -52,17 +52,22 @@ func (m browseModel) viewHeader() string {
 			field = t.label.Render("/ " + m.search.Value())
 		}
 		return lipgloss.NewStyle().Padding(0, 1).Render(
-			lipgloss.JoinHorizontal(lipgloss.Left, left, "  ", zone.Mark("search", field)),
+			truncate(lipgloss.JoinHorizontal(lipgloss.Left, left, "  ", zone.Mark("search", field)), m.width-2),
 		)
 	}
 
 	counts := t.dim.Render(fmt.Sprintf("%d entries", countEntries(m.db)))
-	gap := max(m.width-lipgloss.Width(left)-lipgloss.Width(middle)-lipgloss.Width(counts)-4, 1)
 
-	return lipgloss.NewStyle().Padding(0, 1).Render(
-		lipgloss.JoinHorizontal(lipgloss.Left,
-			zone.Mark("logo", left), "  ", middle, strings.Repeat(" ", gap), counts),
-	)
+	// The path is the part worth giving up first: the name is short and the
+	// count is small, and neither is worth losing to a long path.
+	room := m.width - 2 - lipgloss.Width(left) - lipgloss.Width(counts) - 4
+	middle = t.dim.Render(truncate(m.options.Path, max(room, 0)))
+
+	gap := max(m.width-2-lipgloss.Width(left)-lipgloss.Width(middle)-lipgloss.Width(counts)-2, 1)
+	line := lipgloss.JoinHorizontal(lipgloss.Left,
+		zone.Mark("logo", left), "  ", middle, strings.Repeat(" ", gap), counts)
+
+	return lipgloss.NewStyle().Padding(0, 1).Render(truncate(line, m.width-2))
 }
 
 func countEntries(db *kdbx.DB) int {

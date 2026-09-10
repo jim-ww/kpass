@@ -146,7 +146,7 @@ func (r root) View() string {
 	default:
 		body = r.browse.View()
 	}
-	return body
+	return clip(body, r.width, r.height)
 }
 
 // place centres something in the terminal, for the screens that are a single

@@ -13,12 +13,6 @@ import (
 	"github.com/jim/kpgo/kdbx"
 )
 
-// reloadMsg asks the browser to look at the database again, after something
-// changed it.
-type reloadMsg struct{}
-
-func reload() tea.Msg { return reloadMsg{} }
-
 // entryAction handles the keys that act on the selected entry, wherever the
 // focus is: copying is the thing this interface exists to do, and having to be
 // in the right pane first would be a poor way to arrange it.
@@ -134,7 +128,7 @@ func (m browseModel) autoType() tea.Cmd {
 	const focusDelay = 3 * time.Second
 	path := entry.Path()
 
-	return tea.Sequence(
+	return tea.Batch(
 		status(statusInfo, "typing %s in %s — focus the window you want", path, focusDelay),
 		func() tea.Msg {
 			time.Sleep(focusDelay)
@@ -146,6 +140,10 @@ func (m browseModel) autoType() tea.Cmd {
 	)
 }
 
+// savedMsg reports a successful write, so the browser can look at the database
+// again and say what happened in one step.
+type savedMsg struct{ what string }
+
 // save writes the database back and reports what happened.
 func (m browseModel) save(what string) tea.Cmd {
 	db, saver := m.db, m.options.Save
@@ -153,15 +151,12 @@ func (m browseModel) save(what string) tea.Cmd {
 		return status(statusBad, "this database is open for reading only")
 	}
 
-	return tea.Sequence(
-		func() tea.Msg {
-			if err := saver(db); err != nil {
-				return statusMsg{text: err.Error(), kind: statusBad, until: time.Now().Add(10 * time.Second)}
-			}
-			return statusMsg{text: what, kind: statusGood, until: time.Now().Add(6 * time.Second)}
-		},
-		reload,
-	)
+	return func() tea.Msg {
+		if err := saver(db); err != nil {
+			return statusMsg{text: err.Error(), kind: statusBad, until: time.Now().Add(10 * time.Second)}
+		}
+		return savedMsg{what: what}
+	}
 }
 
 // The copy actions are also reachable with the mouse, so each has a name of its

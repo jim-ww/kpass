@@ -16,10 +16,10 @@ func (m browseModel) Update(msg tea.Msg) (browseModel, tea.Cmd) {
 		m.status = statusMsg{}
 		return m, nil
 
-	case reloadMsg:
+	case savedMsg:
 		m.rebuildGroups()
 		m.rebuildEntries()
-		return m, nil
+		return m, status(statusGood, "%s", msg.what)
 
 	case deletedMsg:
 		m.rebuildGroups()

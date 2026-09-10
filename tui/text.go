@@ -88,3 +88,21 @@ func windowStart(selected, total, rows int) int {
 }
 
 func clamp(v, low, high int) int { return min(max(v, low), high) }
+
+// lipglossWidth is the printable width of a line, exported to the tests under a
+// name that says what it measures.
+func lipglossWidth(s string) int { return lipgloss.Width(s) }
+
+// clip makes a rendered view fit exactly, whatever it was built from. It is the
+// last line of defence: a component that outgrows its terminal is a bug, and
+// this keeps that bug from scrambling the screen while it is being fixed.
+func clip(view string, width, height int) string {
+	lines := strings.Split(view, "\n")
+	if len(lines) > height {
+		lines = lines[:max(height, 0)]
+	}
+	for i, line := range lines {
+		lines[i] = truncate(line, width)
+	}
+	return strings.Join(lines, "\n")
+}

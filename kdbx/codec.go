@@ -13,6 +13,7 @@ import (
 	"slices"
 
 	"github.com/tobischo/gokeepasslib/v3"
+	w "github.com/tobischo/gokeepasslib/v3/wrappers"
 )
 
 // xmlDeclaration is the prologue KeePass writes before the database XML.
@@ -313,8 +314,75 @@ func gunzip(data []byte) ([]byte, error) {
 
 // setTimeFormat matches the way times are written to the format version: KDBX
 // 3.1 spells them out, KDBX 4 stores them as a binary timestamp.
+//
+// gokeepasslib has an option for this, but it walks the tree by value, so it
+// only ever reaches the root group's own times; it also clears every entry's
+// expiry flag on the way past, and dereferences times that may not be there.
 func setTimeFormat(raw *gokeepasslib.Database, h *header) {
-	gokeepasslib.WithDatabaseFormattedTime(!h.isKDBX4())(raw)
+	formatted := !h.isKDBX4()
+
+	meta := raw.Content.Meta
+	for _, t := range []*w.TimeWrapper{
+		meta.SettingsChanged, meta.DatabaseNameChanged, meta.DatabaseDescriptionChanged,
+		meta.DefaultUserNameChanged, meta.MasterKeyChanged, meta.RecycleBinChanged,
+		meta.EntryTemplatesGroupChanged,
+	} {
+		setFormatted(t, formatted)
+	}
+	for i := range meta.CustomData {
+		setFormatted(meta.CustomData[i].LastModificationTime, formatted)
+	}
+	for i := range meta.CustomIcons {
+		setFormatted(meta.CustomIcons[i].LastModificationTime, formatted)
+	}
+	for i := range raw.Content.Root.DeletedObjects {
+		setFormatted(raw.Content.Root.DeletedObjects[i].DeletionTime, formatted)
+	}
+
+	groups := raw.Content.Root.Groups
+	for i := range groups {
+		setGroupTimeFormat(&groups[i], formatted)
+	}
+}
+
+func setGroupTimeFormat(g *gokeepasslib.Group, formatted bool) {
+	setTimesFormatted(&g.Times, formatted)
+	for i := range g.CustomData {
+		setFormatted(g.CustomData[i].LastModificationTime, formatted)
+	}
+	for i := range g.Entries {
+		setEntryTimeFormat(&g.Entries[i], formatted)
+	}
+	for i := range g.Groups {
+		setGroupTimeFormat(&g.Groups[i], formatted)
+	}
+}
+
+func setEntryTimeFormat(e *gokeepasslib.Entry, formatted bool) {
+	setTimesFormatted(&e.Times, formatted)
+	for i := range e.CustomData {
+		setFormatted(e.CustomData[i].LastModificationTime, formatted)
+	}
+	for i := range e.Histories {
+		for j := range e.Histories[i].Entries {
+			setEntryTimeFormat(&e.Histories[i].Entries[j], formatted)
+		}
+	}
+}
+
+func setTimesFormatted(times *gokeepasslib.TimeData, formatted bool) {
+	for _, t := range []*w.TimeWrapper{
+		times.CreationTime, times.LastModificationTime, times.LastAccessTime,
+		times.ExpiryTime, times.LocationChanged,
+	} {
+		setFormatted(t, formatted)
+	}
+}
+
+func setFormatted(t *w.TimeWrapper, formatted bool) {
+	if t != nil {
+		t.Formatted = formatted
+	}
 }
 
 // syncBridge copies the header this package owns into the structure

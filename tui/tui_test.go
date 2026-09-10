@@ -1,0 +1,504 @@
+package tui
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
+	zone "github.com/lrstanley/bubblezone"
+
+	"github.com/jim/kpgo/genpass"
+	"github.com/jim/kpgo/kdbx"
+)
+
+// The zone manager is global because it tracks where things were drawn across
+// the whole screen; the views under test call into it.
+func TestMain(m *testing.M) {
+	zone.NewGlobal()
+	code := m.Run()
+	zone.Close()
+	os.Exit(code)
+}
+
+// newTestDB builds a small database with a shape worth navigating.
+func newTestDB(t *testing.T) *kdbx.DB {
+	t.Helper()
+
+	path := filepath.Join(t.TempDir(), "tui.kdbx")
+	db, err := kdbx.Create(path, kdbx.Credentials{Password: []byte("pw")}, kdbx.CreateOptions{
+		Name: "Vault", Iterations: 1, Memory: 8 * 1024 * 1024, Parallelism: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	add := func(groupPath, title, username, password, url string) {
+		group, err := db.EnsureGroup(groupPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		entry, err := group.AddEntry(title)
+		if err != nil {
+			t.Fatal(err)
+		}
+		entry.SetField(kdbx.FieldUsername, username)
+		entry.SetField(kdbx.FieldPassword, password)
+		entry.SetField(kdbx.FieldURL, url)
+	}
+
+	add("Work", "GitHub", "octocat", "gh-secret", "https://github.com")
+	add("Work", "GitLab", "jim", "gl-secret", "https://gitlab.com")
+	add("Work/Servers", "prod-db", "postgres", "db-secret", "ssh://db1")
+	add("Personal", "Bank", "me", "bank-secret", "https://bank.example")
+
+	if err := db.Save(); err != nil {
+		t.Fatal(err)
+	}
+	return db
+}
+
+// newTestModel builds a browser over a test database, sized like an ordinary
+// terminal.
+func newTestModel(t *testing.T) browseModel {
+	t.Helper()
+
+	db := newTestDB(t)
+	saved := 0
+	options := Options{
+		Path:      db.Path(),
+		DB:        db,
+		Save:      func(d *kdbx.DB) error { saved++; return d.Save() },
+		Generator: genpass.Options{Length: 20},
+	}
+	m := newBrowse(options, newTheme(), defaultKeys(), db)
+	return m.resize(120, 32)
+}
+
+// press sends a key the way a terminal would.
+func press(t *testing.T, m browseModel, keys ...string) browseModel {
+	t.Helper()
+
+	for _, k := range keys {
+		var msg tea.KeyMsg
+		switch k {
+		case "enter", "esc", "tab", "up", "down", "left", "right":
+			msg = tea.KeyMsg{Type: keyType(k)}
+		default:
+			msg = tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(k)}
+		}
+
+		next, cmd := m.Update(msg)
+		m = next
+		m = drain(t, m, cmd)
+	}
+	return m
+}
+
+func keyType(name string) tea.KeyType {
+	switch name {
+	case "enter":
+		return tea.KeyEnter
+	case "esc":
+		return tea.KeyEsc
+	case "tab":
+		return tea.KeyTab
+	case "up":
+		return tea.KeyUp
+	case "down":
+		return tea.KeyDown
+	case "left":
+		return tea.KeyLeft
+	default:
+		return tea.KeyRight
+	}
+}
+
+// drain runs a command and feeds what it produces back in, the way the program
+// loop would, so a test sees the state the user would.
+//
+// A command that does not answer quickly is one that is waiting for time to
+// pass — a status line clearing itself, say — and the test moves on without it.
+func drain(t *testing.T, m browseModel, cmd tea.Cmd) browseModel {
+	t.Helper()
+
+	for i := 0; cmd != nil && i < 8; i++ {
+		msg, ok := runQuickly(cmd)
+		if !ok || msg == nil {
+			return m
+		}
+		if batch, ok := msg.(tea.BatchMsg); ok {
+			for _, c := range batch {
+				m = drain(t, m, c)
+			}
+			return m
+		}
+
+		var next browseModel
+		next, cmd = m.Update(msg)
+		m = next
+	}
+	return m
+}
+
+func runQuickly(cmd tea.Cmd) (tea.Msg, bool) {
+	done := make(chan tea.Msg, 1)
+	go func() { done <- cmd() }()
+
+	select {
+	case msg := <-done:
+		return msg, true
+	case <-time.After(250 * time.Millisecond):
+		return nil, false
+	}
+}
+
+func TestOpensOnTheWholeDatabase(t *testing.T) {
+	m := newTestModel(t)
+
+	if got := len(m.entries); got != 4 {
+		t.Errorf("the top of the tree shows %d entries, want every one", got)
+	}
+
+	view := m.View()
+	for _, want := range []string{"Groups", "All entries", "Work/GitHub", "Personal/Bank"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("the view is missing %q:\n%s", want, view)
+		}
+	}
+	if strings.Contains(view, "gh-secret") {
+		t.Errorf("a password is on screen:\n%s", view)
+	}
+}
+
+func TestMovingThroughGroups(t *testing.T) {
+	m := newTestModel(t)
+
+	// Down from the root reaches Work, whose entries fill the middle pane.
+	m = press(t, m, "j")
+	if got := m.currentGroup().Name(); got != "Work" {
+		t.Fatalf("selected %q, want Work", got)
+	}
+	if len(m.entries) != 2 {
+		t.Errorf("Work shows %d entries, want its own two", len(m.entries))
+	}
+
+	// Folding it hides its child.
+	m = press(t, m, "h")
+	for _, row := range m.groups {
+		if row.group.Name() == "Servers" {
+			t.Error("a folded group still shows its child")
+		}
+	}
+
+	m = press(t, m, "l")
+	var found bool
+	for _, row := range m.groups {
+		if row.group.Name() == "Servers" {
+			found = true
+		}
+	}
+	if !found {
+		t.Error("unfolding did not bring the child back")
+	}
+}
+
+func TestSelectingAnEntryShowsIt(t *testing.T) {
+	m := newTestModel(t)
+	m = press(t, m, "tab")
+
+	if m.focus != paneEntries {
+		t.Fatalf("focus = %v, want the entry list", m.focus)
+	}
+	entry := m.currentEntry()
+	if entry == nil {
+		t.Fatal("no entry is selected")
+	}
+
+	view := m.View()
+	if !strings.Contains(view, entry.Username()) {
+		t.Errorf("the entry pane does not show the username:\n%s", view)
+	}
+	if strings.Contains(view, entry.Password()) {
+		t.Errorf("the entry pane shows the password without being asked:\n%s", view)
+	}
+}
+
+func TestRevealShowsProtectedValues(t *testing.T) {
+	m := newTestModel(t)
+	m = press(t, m, "tab", "s")
+
+	entry := m.currentEntry()
+	if !strings.Contains(m.View(), entry.Password()) {
+		t.Errorf("reveal did not show the password:\n%s", m.View())
+	}
+
+	m = press(t, m, "s")
+	if strings.Contains(m.View(), entry.Password()) {
+		t.Error("reveal did not toggle back off")
+	}
+}
+
+func TestSearch(t *testing.T) {
+	m := newTestModel(t)
+
+	m = press(t, m, "/")
+	if !m.searching {
+		t.Fatal("the search field did not open")
+	}
+
+	for _, r := range "git" {
+		m = press(t, m, string(r))
+	}
+	if len(m.entries) != 2 {
+		t.Fatalf("searching for git matched %d entries, want 2", len(m.entries))
+	}
+
+	view := m.View()
+	if !strings.Contains(view, "Work/GitHub") {
+		t.Errorf("matches are not shown with their path:\n%s", view)
+	}
+
+	m = press(t, m, "esc")
+	if m.inSearch() {
+		t.Error("escape did not clear the search")
+	}
+	if len(m.entries) != 4 {
+		t.Errorf("clearing the search left %d entries, want all of them", len(m.entries))
+	}
+}
+
+func TestSearchWithNoMatches(t *testing.T) {
+	m := newTestModel(t)
+	m = press(t, m, "/")
+	for _, r := range "zzzz" {
+		m = press(t, m, string(r))
+	}
+
+	if len(m.entries) != 0 {
+		t.Fatalf("matched %d entries, want none", len(m.entries))
+	}
+	if !strings.Contains(m.View(), "no matches") {
+		t.Errorf("an empty result does not say so:\n%s", m.View())
+	}
+}
+
+func TestHelpOverlay(t *testing.T) {
+	m := newTestModel(t)
+	m = press(t, m, "?")
+
+	if m.overlay == nil {
+		t.Fatal("the help did not open")
+	}
+	view := m.View()
+	for _, want := range []string{"Moving about", "copy the password", "any key to close"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("the help is missing %q:\n%s", want, view)
+		}
+	}
+
+	m = press(t, m, "x")
+	if m.overlay != nil {
+		t.Error("the help did not close")
+	}
+}
+
+func TestAddingAnEntry(t *testing.T) {
+	m := newTestModel(t)
+	m = press(t, m, "j") // into Work
+	m = press(t, m, "a")
+
+	form, ok := m.overlay.(*formOverlay)
+	if !ok {
+		t.Fatalf("overlay = %T, want a form", m.overlay)
+	}
+	if !strings.Contains(form.title, "Work") {
+		t.Errorf("the form is for %q, want the selected group", form.title)
+	}
+
+	for _, r := range "Router" {
+		m = press(t, m, string(r))
+	}
+	m = press(t, m, "tab")
+	for _, r := range "admin" {
+		m = press(t, m, string(r))
+	}
+
+	m = m.submitForm(t)
+
+	if _, err := m.db.Entry("Work/Router"); err != nil {
+		t.Fatalf("the entry was not added: %v", err)
+	}
+	entry, _ := m.db.Entry("Work/Router")
+	if got := entry.Username(); got != "admin" {
+		t.Errorf("username = %q, want admin", got)
+	}
+
+	// And it is on disk, not only in memory.
+	reopened, err := kdbx.Open(m.db.Path(), kdbx.Credentials{Password: []byte("pw")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := reopened.Entry("Work/Router"); err != nil {
+		t.Errorf("the entry was not saved: %v", err)
+	}
+}
+
+// submitForm sends the save key and settles whatever it sets off.
+func (m browseModel) submitForm(t *testing.T) browseModel {
+	t.Helper()
+
+	next, cmd := m.Update(tea.KeyMsg{Type: tea.KeyCtrlS})
+	m = next
+	return drain(t, m, cmd)
+}
+
+func TestFormRequiresATitle(t *testing.T) {
+	m := newTestModel(t)
+	m = press(t, m, "a")
+	m = m.submitForm(t)
+
+	form, ok := m.overlay.(*formOverlay)
+	if !ok {
+		t.Fatal("the form closed without a title")
+	}
+	if !strings.Contains(form.message, "Title") {
+		t.Errorf("message = %q, want it to say what is missing", form.message)
+	}
+}
+
+func TestEditingAnEntry(t *testing.T) {
+	m := newTestModel(t)
+	m = press(t, m, "tab", "e")
+
+	form, ok := m.overlay.(*formOverlay)
+	if !ok {
+		t.Fatalf("overlay = %T, want a form", m.overlay)
+	}
+	if got := form.values()["title"]; got == "" {
+		t.Error("the form did not open with the entry's values")
+	}
+
+	// Replace the username.
+	form.focus(1)
+	form.fields[1].input.SetValue("changed")
+
+	m.overlay = form
+	m = m.submitForm(t)
+
+	entry := m.currentEntry()
+	if entry == nil {
+		t.Fatal("no entry is selected any more")
+	}
+	if got := entry.Username(); got != "changed" {
+		t.Errorf("username = %q, want changed", got)
+	}
+	// The edit has to be undoable.
+	if len(entry.History()) == 0 {
+		t.Error("editing kept no history")
+	}
+}
+
+func TestGeneratingInAForm(t *testing.T) {
+	m := newTestModel(t)
+	m = press(t, m, "a")
+
+	next, cmd := m.Update(tea.KeyMsg{Type: tea.KeyCtrlG})
+	m = drain(t, next, cmd)
+
+	form := m.overlay.(*formOverlay)
+	password := form.values()["password"]
+	if len(password) != 20 {
+		t.Errorf("generated %q, want a password of the configured length", password)
+	}
+}
+
+func TestDeletingAnEntryAsks(t *testing.T) {
+	m := newTestModel(t)
+	m = press(t, m, "tab")
+
+	path := m.currentEntry().Path()
+	m = press(t, m, "d")
+
+	if _, ok := m.overlay.(*confirmOverlay); !ok {
+		t.Fatalf("overlay = %T, want a confirmation", m.overlay)
+	}
+	if !strings.Contains(m.View(), "recycle bin") {
+		t.Errorf("the confirmation does not say where it goes:\n%s", m.View())
+	}
+
+	// Answering no leaves it alone.
+	m = press(t, m, "n")
+	if _, err := m.db.Entry(path); err != nil {
+		t.Fatalf("the entry went away despite the answer: %v", err)
+	}
+
+	m = press(t, m, "d")
+	next, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("y")})
+	m = drain(t, next, cmd)
+
+	if _, err := m.db.Entry(path); err == nil {
+		t.Error("the entry survived a confirmed deletion")
+	}
+}
+
+func TestReadOnlyDatabaseRefusesChanges(t *testing.T) {
+	db := newTestDB(t)
+	m := newBrowse(Options{Path: db.Path(), DB: db}, newTheme(), defaultKeys(), db)
+	m = m.resize(120, 32)
+
+	m = press(t, m, "a")
+	if m.overlay != nil {
+		t.Error("a form opened on a database that cannot be written")
+	}
+	if !strings.Contains(m.View(), "reading only") {
+		t.Errorf("the refusal does not say why:\n%s", m.View())
+	}
+}
+
+func TestNarrowTerminalShowsOnePane(t *testing.T) {
+	m := newTestModel(t)
+	m = m.resize(60, 20)
+
+	view := m.View()
+	if strings.Contains(view, "Groups") && strings.Contains(view, "All entries") {
+		t.Errorf("a narrow terminal is showing more than one pane:\n%s", view)
+	}
+	for _, line := range strings.Split(view, "\n") {
+		if width := lipglossWidth(line); width > 60 {
+			t.Fatalf("a line is %d columns wide in a 60 column terminal:\n%s", width, line)
+		}
+	}
+}
+
+// TestNothingOverflows is the check that keeps the layout honest at every size.
+func TestNothingOverflows(t *testing.T) {
+	sizes := []struct{ width, height int }{
+		{60, 20}, {80, 24}, {100, 30}, {120, 40}, {200, 50}, {40, 12},
+	}
+
+	for _, size := range sizes {
+		m := newTestModel(t).resize(size.width, size.height)
+		for _, state := range []string{"", "?", "/", "a"} {
+			current := m
+			if state != "" {
+				current = press(t, current, state)
+			}
+
+			view := current.View()
+			for _, line := range strings.Split(view, "\n") {
+				if width := lipglossWidth(line); width > size.width {
+					t.Errorf("at %dx%d in state %q a line is %d columns wide:\n%s",
+						size.width, size.height, state, width, line)
+					break
+				}
+			}
+			if height := strings.Count(view, "\n") + 1; height > size.height {
+				t.Errorf("at %dx%d in state %q the view is %d rows tall",
+					size.width, size.height, state, height)
+			}
+		}
+	}
+}

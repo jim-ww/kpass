@@ -3,7 +3,6 @@ package tui
 import (
 	"strings"
 
-	"github.com/charmbracelet/bubbles/key"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 )
@@ -53,44 +52,66 @@ func (h *helpOverlay) Done() bool { return h.done }
 
 func (h *helpOverlay) View(width, height int) string {
 	t := h.theme
-	k := h.keys
 
+	// The help is written as compact rows rather than one line per binding:
+	// a reference nobody can see all of is not a reference.
 	sections := []struct {
-		title    string
-		bindings []key.Binding
+		title string
+		rows  [][2]string
 	}{
-		{"Moving about", []key.Binding{k.Up, k.Down, k.PageUp, k.PageDown, k.Top, k.Bottom, k.Left, k.Right, k.NextPane, k.PrevPane}},
-		{"Using an entry", []key.Binding{k.CopyPass, k.CopyUser, k.CopyURL, k.CopyOTP, k.Type, k.Reveal}},
-		{"Changing things", []key.Binding{k.Add, k.Edit, k.Delete, k.NewGroup, k.Rename, k.Generate}},
-		{"Everything else", []key.Binding{k.Search, k.Lock, k.Help, k.Quit}},
+		{"Moving about", [][2]string{
+			{"↑ ↓ / k j", "move"},
+			{"← → / h l", "fold, or change pane"},
+			{"tab", "next pane"},
+			{"g G", "first, last"},
+			{"pgup pgdn", "page"},
+			{"enter", "open"},
+		}},
+		{"Using an entry", [][2]string{
+			{"c", "copy the password"},
+			{"u U", "copy the username, the URL"},
+			{"o", "copy the one-time password"},
+			{"T", "type it into another window"},
+			{"s", "reveal what is hidden"},
+		}},
+		{"Changing things", [][2]string{
+			{"a e d", "add, edit, delete"},
+			{"n r", "new group, rename group"},
+			{"ctrl+g", "generate a password"},
+		}},
+		{"Everything else", [][2]string{
+			{"/", "search the whole database"},
+			{"ctrl+l", "lock"},
+			{"? q", "help, quit"},
+		}},
 	}
 
-	var columns []string
-	for _, section := range sections {
+	render := func(from, to int) string {
 		var lines []string
-		lines = append(lines, t.title.Render(section.title), "")
-		for _, binding := range section.bindings {
-			help := binding.Help()
-			lines = append(lines, t.shortcut.Render(pad(help.Key, 12))+t.label.Render(help.Desc))
+		for i := from; i < to && i < len(sections); i++ {
+			if i > from {
+				lines = append(lines, "")
+			}
+			lines = append(lines, t.title.Render(sections[i].title))
+			for _, row := range sections[i].rows {
+				lines = append(lines, t.shortcut.Render(pad(row[0], 11))+t.label.Render(row[1]))
+			}
 		}
-		columns = append(columns, lipgloss.JoinVertical(lipgloss.Left, lines...))
+		return lipgloss.JoinVertical(lipgloss.Left, lines...)
 	}
 
-	// Two columns side by side, or one under the other when there is no room.
 	var body string
-	if width >= 80 {
-		body = lipgloss.JoinHorizontal(lipgloss.Top,
-			lipgloss.JoinVertical(lipgloss.Left, columns[0], "", columns[2]),
-			"    ",
-			lipgloss.JoinVertical(lipgloss.Left, columns[1], "", columns[3]),
-		)
+	if width >= 76 {
+		body = lipgloss.JoinHorizontal(lipgloss.Top, render(0, 2), "   ", render(2, 4))
 	} else {
-		body = lipgloss.JoinVertical(lipgloss.Left, columns...)
+		body = render(0, 4)
 	}
 
-	footer := t.dim.Render("The mouse works too: click a group, an entry or a field.")
-	panel := t.dialog.Render(lipgloss.JoinVertical(lipgloss.Left, body, "", footer, "", t.dim.Render("any key to close")))
-	return place(width, height, panel)
+	lines := []string{body, "", t.dim.Render("The mouse works too: click a group, an entry or a value.")}
+	lines = append(lines, "", t.dim.Render("any key to close"))
+
+	panel := t.dialog.Render(lipgloss.JoinVertical(lipgloss.Left, lines...))
+	return place(width, height, clip(panel, width, height))
 }
 
 // pad widens a string to a column count, measuring printable width rather than
@@ -142,5 +163,5 @@ func (c *confirmOverlay) View(width, height int) string {
 	}
 	lines = append(lines, "", t.dim.Render("y to confirm · n or esc to cancel"))
 
-	return place(width, height, t.dialog.Render(lipgloss.JoinVertical(lipgloss.Left, lines...)))
+	return place(width, height, clip(t.dialog.Render(lipgloss.JoinVertical(lipgloss.Left, lines...)), width, height))
 }

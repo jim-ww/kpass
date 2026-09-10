@@ -226,7 +226,16 @@ func (f *formOverlay) View(width, height int) string {
 	t := f.theme
 	// The dialog is as wide as its fields, and its fields are as wide as the
 	// line of help underneath them, so nothing is left hanging.
-	inner := clamp(width-16, 32, 70)
+	inner := clamp(width-16, 24, 70)
+
+	// The notes take whatever room is left after the single line fields, so a
+	// short terminal still shows the whole form.
+	notesHeight := clamp(height-2*len(f.fields)-10, 1, 4)
+	for i := range f.fields {
+		if f.fields[i].multi {
+			f.fields[i].area.SetHeight(notesHeight)
+		}
+	}
 
 	lines := []string{t.title.Render(f.title), ""}
 	for i := range f.fields {
@@ -277,5 +286,5 @@ func (f *formOverlay) View(width, height int) string {
 	lines = append(lines, "", buttons, "", t.dim.Render(truncate(help, inner)))
 
 	panel := t.dialog.Width(inner + 4).Render(lipgloss.JoinVertical(lipgloss.Left, lines...))
-	return place(width, height, panel)
+	return place(width, height, clip(panel, width, height))
 }
