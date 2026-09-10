@@ -339,3 +339,56 @@ func (l *lockFile) release() {
 func writeStale(path string) error {
 	return os.WriteFile(path, nil, 0o600)
 }
+
+// The agent is itself the key store for anything running inside it, such as the
+// browser integration, which then shares exactly what the command line clients
+// have unlocked.
+
+// Composite returns the stored composite key for a database.
+func (s *Server) Composite(path string) ([]byte, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.lastUsed = time.Now()
+
+	held, ok := s.keys[path]
+	if !ok {
+		return nil, false
+	}
+	return slices.Clone(held.composite), true
+}
+
+// PutComposite stores the composite key for a database.
+func (s *Server) PutComposite(path string, composite []byte) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.lastUsed = time.Now()
+	s.entryFor(path).composite = slices.Clone(composite)
+}
+
+// Derived returns the stored derived key for one set of parameters.
+func (s *Server) Derived(path string, fingerprint []byte) ([]byte, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.lastUsed = time.Now()
+
+	held, ok := s.keys[path]
+	if !ok {
+		return nil, false
+	}
+	key, ok := held.derived[hex.EncodeToString(fingerprint)]
+	if !ok {
+		return nil, false
+	}
+	return slices.Clone(key), true
+}
+
+// PutDerived stores a derived key against the parameters it belongs to.
+func (s *Server) PutDerived(path string, fingerprint, key []byte) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.lastUsed = time.Now()
+	s.entryFor(path).derived[hex.EncodeToString(fingerprint)] = slices.Clone(key)
+}
+
+// Lock makes the agent forget everything it holds.
+func (s *Server) Lock() { s.forgetAll() }

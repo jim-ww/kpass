@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/jim/kpgo/agent"
 	"github.com/spf13/cobra"
@@ -101,6 +102,8 @@ or the "database" key of the configuration file, in that order.`,
 		newMergeCmd(v),
 		newAnalyzeCmd(v),
 		newAgentCmd(v),
+		newBrowserCmd(v),
+		newProxyCmd(v),
 	)
 	return root
 }
@@ -134,6 +137,10 @@ func initConfig(v *viper.Viper, cmd *cobra.Command) error {
 	v.SetDefault(key(prefixAgent, "enabled"), true)
 	v.SetDefault(key(prefixAgent, "socket"), "")
 	v.SetDefault(key(prefixAgent, "timeout"), agent.DefaultTimeout)
+	v.SetDefault(key(prefixBrowser, "enabled"), false)
+	v.SetDefault(key(prefixBrowser, "socket"), "")
+	v.SetDefault(key(prefixBrowser, "approve-command"), "")
+	v.SetDefault(key(prefixBrowser, "approve-timeout"), time.Minute)
 
 	v.SetEnvPrefix("KPGO")
 	v.SetEnvKeyReplacer(strings.NewReplacer("-", "_", ".", "_"))

@@ -29,7 +29,8 @@ integration. No cgo anywhere, so cross-compilation stays trivial.
 ## Beyond parity
 
 - [x] key agent: holds composite and derived keys, auto-locks when idle, single instance
-- [ ] browser integration: kpxc protocol, native messaging proxy, associations
+- [x] browser integration: kpxc protocol, native messaging proxy, associations
+      (needs verifying against the real extension on a machine with a browser)
 - [ ] SSH agent
 
 ## TUI

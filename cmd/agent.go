@@ -1,11 +1,13 @@
 package cmd
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"sync"
 	"text/tabwriter"
 
 	"github.com/jim/kpgo/agent"
@@ -36,21 +38,54 @@ runs at a time.`,
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			bindPrefixed(v, cmd.Flags(), prefixAgent)
+			// The browser flag lives on this command but configures the
+			// browser section, which is where the rest of its settings are.
+			if cmd.Flags().Changed("browser") {
+				enabled, _ := cmd.Flags().GetBool("browser")
+				v.Set(key(prefixBrowser, "enabled"), enabled)
+			}
 
 			level := slog.LevelInfo
 			if quiet, _ := cmd.Flags().GetBool("quiet"); quiet {
 				level = slog.LevelError
 			}
 
+			logger := slog.New(slog.NewTextHandler(cmd.ErrOrStderr(), &slog.HandlerOptions{Level: level}))
+
 			server := &agent.Server{
 				Socket:  v.GetString(key(prefixAgent, "socket")),
 				Timeout: v.GetDuration(key(prefixAgent, "timeout")),
-				Logger: slog.New(slog.NewTextHandler(cmd.ErrOrStderr(), &slog.HandlerOptions{
-					Level: level,
-				})),
+				Logger:  logger,
 			}
 
-			if err := server.Run(cmd.Context()); err != nil {
+			// The browser integration runs inside the agent because it needs
+			// the same keys, and starts first so that a problem with it is
+			// reported before anything is listening.
+			bridge, err := browserServer(v, server, logger)
+			if err != nil {
+				return err
+			}
+
+			ctx, cancel := context.WithCancel(cmd.Context())
+			defer cancel()
+
+			var wg sync.WaitGroup
+			if bridge != nil {
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					defer cancel()
+					if err := bridge.Run(ctx); err != nil {
+						logger.Error("browser integration stopped", "err", err)
+					}
+				}()
+			}
+
+			err = server.Run(ctx)
+			cancel()
+			wg.Wait()
+
+			if err != nil {
 				if errors.Is(err, agent.ErrAlreadyRunning) {
 					return fmt.Errorf("%w; use \"kpgo agent status\" to see it", err)
 				}
@@ -63,6 +98,7 @@ runs at a time.`,
 	cmd.Flags().Duration("timeout", agent.DefaultTimeout, "forget keys after this long with nothing happening; 0 to never forget")
 	cmd.Flags().String("socket", "", "listen here instead of the default location")
 	cmd.Flags().BoolP("quiet", "q", false, "log only errors")
+	cmd.Flags().Bool("browser", false, "also answer the KeePassXC browser extension")
 
 	cmd.AddCommand(
 		newAgentStatusCmd(v),

@@ -91,6 +91,48 @@ Some things worth knowing about:
 
 Run `kpgo <command> --help` for the details of any of them.
 
+## Keeping it unlocked
+
+`kpgo agent` holds the keys to a database in one process, so a passphrase is
+typed once instead of once per command — and the deliberately slow key
+derivation is paid for once too. Commands find it on their own; everything works
+the same with no agent running, just with more typing.
+
+```sh
+kpgo agent &          # or run it under your service manager
+kpgo agent status
+kpgo agent lock       # forget everything now
+```
+
+It forgets everything after 15 minutes with nothing happening. Set
+`agent.timeout` to change that, or `0` to keep the keys until it stops.
+
+## Browser integration
+
+The keepassxc-browser extension can fill passwords from a database kpgo holds
+open. kpgo answers on the socket KeePassXC uses, because the extension has that
+name built in, so the two cannot serve it at the same time.
+
+```sh
+kpgo browser install          # or: kpgo browser install firefox chrome
+kpgo agent --browser
+```
+
+Then press Connect in the extension. Associations are stored where KeePassXC
+stores them, so one made in either program is recognised by the other.
+
+Every request from the socket is served by default. If you would rather confirm
+them, set `browser.approve-command` to something that asks you — it gets
+`KPGO_REQUEST`, `KPGO_BROWSER` and `KPGO_URL` in its environment and approves by
+exiting zero:
+
+```yaml
+browser:
+  enabled: true
+  approve-command: >
+    zenity --question --text="Allow $KPGO_BROWSER to read credentials for $KPGO_URL?"
+```
+
 ## Shell completion
 
 ```sh
