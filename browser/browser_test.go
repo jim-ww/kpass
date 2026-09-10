@@ -765,3 +765,69 @@ func TestNonceIncrement(t *testing.T) {
 		}
 	}
 }
+
+func TestRequestAutotype(t *testing.T) {
+	vault := newVault(t)
+	socket := filepath.Join(t.TempDir(), "browser.sock")
+
+	var typed *kdbx.Entry
+	server := &Server{
+		Socket: socket,
+		Vault:  vault,
+		AutoType: func(entry *kdbx.Entry) error {
+			typed = entry
+			return nil
+		},
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); server.Run(ctx) }()
+	t.Cleanup(func() { cancel(); <-done })
+
+	client := connectWhenReady(t, socket)
+	client.handshake()
+
+	if _, code := client.send(request{Action: ActionRequestAutotype, Search: "https://example.com/"}); code != 0 {
+		t.Fatalf("request-autotype failed with code %d", code)
+	}
+	if typed == nil || typed.Title() != "Example" {
+		t.Errorf("typed %v, want the matching entry", typed)
+	}
+
+	if _, code := client.send(request{Action: ActionRequestAutotype, Search: "https://nothing.invalid/"}); code != ErrorNoLoginsFound {
+		t.Errorf("code = %d, want %d for a site with no entry", code, ErrorNoLoginsFound)
+	}
+	if _, code := client.send(request{Action: ActionRequestAutotype}); code != ErrorNoURLProvided {
+		t.Errorf("code = %d, want %d without a site", code, ErrorNoURLProvided)
+	}
+}
+
+// TestRequestAutotypeWithoutATyper checks the answer on a machine that cannot
+// type: refused, rather than pretending.
+func TestRequestAutotypeWithoutATyper(t *testing.T) {
+	vault := newVault(t)
+	_, client := serve(t, vault, nil)
+
+	if _, code := client.send(request{Action: ActionRequestAutotype, Search: "https://example.com/"}); code != ErrorActionCancelledOrDenie {
+		t.Errorf("code = %d, want %d", code, ErrorActionCancelledOrDenie)
+	}
+}
+
+// connectWhenReady dials a server that may still be starting.
+func connectWhenReady(t *testing.T, socket string) *testClient {
+	t.Helper()
+
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		conn, err := net.Dial("unix", socket)
+		if err == nil {
+			t.Cleanup(func() { conn.Close() })
+			return &testClient{t: t, conn: conn}
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the server never started: %v", err)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}

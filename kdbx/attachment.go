@@ -216,6 +216,14 @@ func (db *DB) addBinary(data []byte) int {
 		}
 	}
 
+	// The same file attached to two entries is stored once, as KeePassXC
+	// stores it: the content is shared and only the reference is per entry.
+	for _, existing := range *stored {
+		if bytes.Equal(existing.Content, binary.Content) && existing.Compressed.Bool == binary.Compressed.Bool {
+			return existing.ID
+		}
+	}
+
 	*stored = append(*stored, binary)
 	return binary.ID
 }

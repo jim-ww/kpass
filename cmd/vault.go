@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jim/kpgo/agent"
+	"github.com/jim/kpgo/autotype"
 	"github.com/jim/kpgo/browser"
 	"github.com/jim/kpgo/kdbx"
 	"github.com/spf13/viper"
@@ -140,5 +141,56 @@ func browserServer(v *viper.Viper, server *agent.Server, logger *slog.Logger) (*
 		Vault:    vault,
 		Approver: approver,
 		Logger:   logger,
+		AutoType: autoTypeFunc(v.GetString(key(prefixAutotype, "sequence"))),
 	}, nil
+}
+
+// autoTypeFunc types an entry into the focused window, for the browser
+// extension's auto-type request.
+//
+// The typing tool is looked for when the request arrives rather than when the
+// agent starts, so plugging in a session that has one does not need a restart.
+func autoTypeFunc(sequence string) func(*kdbx.Entry) error {
+	if sequence == "" {
+		sequence = autotype.DefaultSequence
+	}
+
+	return func(entry *kdbx.Entry) error {
+		own := sequence
+		if field := entry.Field(autotype.SequenceField); field != "" {
+			own = field
+		}
+
+		values := autotype.Values{
+			Username: entry.Username(),
+			Password: entry.Password(),
+			URL:      entry.URL(),
+			Title:    entry.Title(),
+			Notes:    entry.Notes(),
+			Fields: func(name string) (string, bool) {
+				if !entry.HasField(name) {
+					return "", false
+				}
+				return entry.Field(name), true
+			},
+		}
+		if config, err := entry.TOTP(); err == nil {
+			if code, err := config.Generate(time.Now()); err == nil {
+				values.TOTP = code
+			}
+		}
+
+		steps, err := autotype.Parse(own, values)
+		if err != nil {
+			return err
+		}
+		typer, err := autotype.Find()
+		if err != nil {
+			return err
+		}
+
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		return typer.Type(ctx, steps, 25*time.Millisecond)
+	}
 }

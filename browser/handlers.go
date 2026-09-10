@@ -39,6 +39,8 @@ func (sess *session) dispatch(req request) (response, int) {
 		return sess.databaseGroups()
 	case ActionCreateNewGroup:
 		return sess.createGroup(req)
+	case ActionRequestAutotype:
+		return sess.requestAutotype(req)
 	default:
 		return response{}, ErrorIncorrectAction
 	}
@@ -378,6 +380,37 @@ func (sess *session) createGroup(req request) (response, int) {
 	return response{
 		Groups: &groupTree{Groups: []groupNode{{Name: group.Name(), UUID: hex.EncodeToString(uuid[:])}}},
 	}, 0
+}
+
+// requestAutotype types the credentials for a site into the window the browser
+// is showing, which is what the extension's auto-type button asks for.
+func (sess *session) requestAutotype(req request) (response, int) {
+	if sess.server.AutoType == nil {
+		return response{}, ErrorActionCancelledOrDenie
+	}
+	if req.Search == "" {
+		return response{}, ErrorNoURLProvided
+	}
+
+	db, code := sess.database()
+	if code != 0 {
+		return response{}, code
+	}
+
+	matches := MatchingEntries(db, req.Search)
+	if len(matches) == 0 {
+		return response{}, ErrorNoLoginsFound
+	}
+	if !sess.server.approver().Access("", req.Search) {
+		return response{}, ErrorActionCancelledOrDenie
+	}
+
+	if err := sess.server.AutoType(matches[0]); err != nil {
+		sess.server.log().Error("auto-type from the browser failed", "err", err)
+		return response{}, ErrorUnknown
+	}
+	sess.server.log().Info("typed an entry for the browser", "entry", matches[0].Path())
+	return response{}, 0
 }
 
 // customData reads a value from the database's own settings, where associations

@@ -74,6 +74,10 @@ type Server struct {
 	Approver Approver
 	// Logger receives what the server does. Nil discards it.
 	Logger *slog.Logger
+	// AutoType types an entry into whatever window has focus, for the
+	// extension's auto-type request. Nil refuses it, which is what a machine
+	// with no typing tool should do.
+	AutoType func(*kdbx.Entry) error
 
 	keys *keyPair
 }

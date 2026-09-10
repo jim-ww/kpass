@@ -221,3 +221,71 @@ func TestAttachmentContentThatLooksLikeBase64(t *testing.T) {
 		t.Errorf("attachment content = %q, want %q", got, content)
 	}
 }
+
+// TestIdenticalAttachmentsAreStoredOnce checks the content is shared: the same
+// file on two entries is one binary with two references, which is how
+// KeePassXC stores it and what keeps a database from growing for nothing.
+func TestIdenticalAttachmentsAreStoredOnce(t *testing.T) {
+	db := openFixture(t)
+
+	content := []byte("the same file on both")
+	for _, path := range []string{"Work/Example", "Work/Servers/host1"} {
+		entry, err := db.Entry(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := entry.AddAttachment("shared.txt", content); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	before := len(*db.binaries())
+	if err := db.Save(); err != nil {
+		t.Fatal(err)
+	}
+
+	// One binary for the shared file, plus the fixture's own.
+	if before != 2 {
+		t.Errorf("the database holds %d binaries, want the shared file stored once", before)
+	}
+
+	reopened, err := Open(db.Path(), creds())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"Work/Example", "Work/Servers/host1"} {
+		entry, err := reopened.Entry(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := entry.Attachment("shared.txt")
+		if err != nil {
+			t.Fatalf("%s lost its attachment: %v", path, err)
+		}
+		if string(got) != string(content) {
+			t.Errorf("%s: content = %q", path, got)
+		}
+	}
+
+	// Removing it from one entry must leave the other's alone.
+	entry, err := reopened.Entry("Work/Example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry.RemoveAttachment("shared.txt")
+	if err := reopened.Save(); err != nil {
+		t.Fatal(err)
+	}
+
+	again, err := Open(reopened.Path(), creds())
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := again.Entry("Work/Servers/host1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := other.Attachment("shared.txt"); err != nil {
+		t.Errorf("removing one reference took the shared content with it: %v", err)
+	}
+}
