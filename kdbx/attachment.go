@@ -121,3 +121,70 @@ func (db *DB) binaryBytes(b *gokeepasslib.Binary) ([]byte, error) {
 	}
 	return out, nil
 }
+
+// pruneBinaries drops attachments no entry references any more and renumbers
+// the rest, so that removing an attachment actually shrinks the file.
+func (db *DB) pruneBinaries() {
+	stored := db.binaries()
+	if stored == nil || len(*stored) == 0 {
+		return
+	}
+
+	// Collect every reference, including the ones in history entries: a
+	// previous version of an entry still needs its attachment.
+	referenced := map[int][]*gokeepasslib.BinaryReference{}
+	for _, entry := range db.allEntries() {
+		for i := range entry.Binaries {
+			ref := &entry.Binaries[i]
+			referenced[ref.Value.ID] = append(referenced[ref.Value.ID], ref)
+		}
+	}
+
+	kept := make(gokeepasslib.Binaries, 0, len(*stored))
+	for _, binary := range *stored {
+		refs, used := referenced[binary.ID]
+		if !used {
+			continue
+		}
+		binary.ID = len(kept)
+		for _, ref := range refs {
+			ref.Value.ID = binary.ID
+		}
+		kept = append(kept, binary)
+	}
+	*stored = kept
+}
+
+// binaries returns wherever this format version keeps attachment content.
+func (db *DB) binaries() *gokeepasslib.Binaries {
+	if db.header.isKDBX4() {
+		ensureInnerHeader(db.raw)
+		return &db.raw.Content.InnerHeader.Binaries
+	}
+	return &db.raw.Content.Meta.Binaries
+}
+
+// allEntries lists every entry in the database, including the previous versions
+// held in entry histories.
+func (db *DB) allEntries() []*gokeepasslib.Entry {
+	var out []*gokeepasslib.Entry
+
+	var walk func(groups []gokeepasslib.Group)
+	walk = func(groups []gokeepasslib.Group) {
+		for i := range groups {
+			g := &groups[i]
+			for j := range g.Entries {
+				e := &g.Entries[j]
+				out = append(out, e)
+				for k := range e.Histories {
+					for l := range e.Histories[k].Entries {
+						out = append(out, &e.Histories[k].Entries[l])
+					}
+				}
+			}
+			walk(g.Groups)
+		}
+	}
+	walk(db.raw.Content.Root.Groups)
+	return out
+}

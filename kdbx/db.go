@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"strings"
 
 	"github.com/tobischo/gokeepasslib/v3"
 )
@@ -42,25 +41,6 @@ func (c *Credentials) Wipe() {
 	c.Password = nil
 }
 
-func (c Credentials) build() (*gokeepasslib.DBCredentials, error) {
-	switch {
-	case c.KeyFile != "" && len(c.Password) > 0:
-		creds, err := gokeepasslib.NewPasswordAndKeyCredentials(string(c.Password), c.KeyFile)
-		if err != nil {
-			return nil, fmt.Errorf("reading key file %s: %w", c.KeyFile, err)
-		}
-		return creds, nil
-	case c.KeyFile != "":
-		creds, err := gokeepasslib.NewKeyCredentials(c.KeyFile)
-		if err != nil {
-			return nil, fmt.Errorf("reading key file %s: %w", c.KeyFile, err)
-		}
-		return creds, nil
-	default:
-		return gokeepasslib.NewPasswordCredentials(string(c.Password)), nil
-	}
-}
-
 // fileState identifies the exact bytes a database was opened from, so that a
 // concurrent modification by KeePassXC or another kpgo process is noticed
 // before it can be overwritten.
@@ -76,11 +56,15 @@ func (s fileState) equal(o fileState) bool {
 // DB is an open KeePass database. It is not safe for concurrent use; the daemon
 // owns exactly one and serialises access to it.
 type DB struct {
-	path     string
-	creds    *gokeepasslib.DBCredentials
-	raw      *gokeepasslib.Database
-	opened   fileState
-	fidelity Fidelity
+	path string
+	// composite is the hashed combination of the credentials. Keeping it
+	// rather than the passphrase means the passphrase can be wiped as soon as
+	// the database is open, while writes still work.
+	composite []byte
+	raw       *gokeepasslib.Database
+	header    *header
+	opened    fileState
+	fidelity  Fidelity
 }
 
 // Open reads and decrypts the database at path.
@@ -94,18 +78,17 @@ func Open(path string, creds Credentials) (*DB, error) {
 		return nil, fmt.Errorf("stating %s: %w", path, err)
 	}
 
-	dbCreds, err := creds.build()
+	composite, err := creds.composite()
 	if err != nil {
 		return nil, err
 	}
 
-	raw := gokeepasslib.NewDatabase()
-	raw.Credentials = dbCreds
-	if err := gokeepasslib.NewDecoder(bytes.NewReader(data)).Decode(raw); err != nil {
-		if isCredentialError(err) {
-			return nil, ErrWrongCredentials
+	raw, h, err := decodeFile(data, composite)
+	if err != nil {
+		if errors.Is(err, ErrWrongCredentials) {
+			return nil, err
 		}
-		return nil, fmt.Errorf("decoding %s: %w", path, err)
+		return nil, fmt.Errorf("reading %s: %w", path, err)
 	}
 
 	// The fidelity check has to run before the protected values are unlocked:
@@ -121,11 +104,12 @@ func Open(path string, creds Credentials) (*DB, error) {
 	}
 
 	return &DB{
-		path:     path,
-		creds:    dbCreds,
-		raw:      raw,
-		opened:   fileState{size: info.Size(), sum: sha256.Sum256(data)},
-		fidelity: fidelity,
+		path:      path,
+		composite: composite,
+		raw:       raw,
+		header:    h,
+		opened:    fileState{size: info.Size(), sum: sha256.Sum256(data)},
+		fidelity:  fidelity,
 	}, nil
 }
 
@@ -142,17 +126,25 @@ func (db *DB) Fidelity() Fidelity { return db.fidelity }
 func (db *DB) Raw() *gokeepasslib.Database { return db.raw }
 
 // Version returns the KDBX format version of the file, e.g. "4.1".
-func (db *DB) Version() string {
-	sig := db.raw.Header.Signature
-	return fmt.Sprintf("%d.%d", sig.MajorVersion, sig.MinorVersion)
+func (db *DB) Version() string { return db.header.version() }
+
+// Cipher returns the algorithm the database payload is encrypted with.
+func (db *DB) Cipher() Cipher {
+	name, _ := cipherByID(db.header.cipherID)
+	return name
 }
 
-// isCredentialError reports whether a decode failure was caused by the wrong
-// key. KDBX 4 fails the header HMAC check first, and gokeepasslib reports that
-// through an unexported error, so its message is all there is to match on.
-func isCredentialError(err error) bool {
-	return errors.Is(err, gokeepasslib.ErrInvalidDatabaseOrCredentials) ||
-		strings.Contains(err.Error(), "Wrong password")
+// KDF returns the key derivation function protecting the database, and its cost
+// settings, in a form fit for display.
+func (db *DB) KDF() (KDF, string) {
+	if !db.header.isKDBX4() {
+		return KDFAES, fmt.Sprintf("%d rounds", db.header.transformRounds)
+	}
+	p := db.header.kdf
+	if p.kind == KDFAES {
+		return p.kind, fmt.Sprintf("%d rounds", p.iterations)
+	}
+	return p.kind, fmt.Sprintf("%d iterations, %d MiB, %d threads", p.iterations, p.memory/(1024*1024), p.parallelism)
 }
 
 // checkFidelity re-encodes the parsed model and compares it against the XML

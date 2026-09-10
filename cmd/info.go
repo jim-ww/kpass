@@ -32,7 +32,10 @@ read but will not be written to.`,
 
 			w := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 0, 2, ' ', 0)
 			fmt.Fprintf(w, "File:\t%s\n", db.Path())
+			kdf, cost := db.KDF()
 			fmt.Fprintf(w, "Format:\tKDBX %s\n", db.Version())
+			fmt.Fprintf(w, "Cipher:\t%s\n", db.Cipher())
+			fmt.Fprintf(w, "Key derivation:\t%s (%s)\n", kdf, cost)
 			if meta.DatabaseName != "" {
 				fmt.Fprintf(w, "Name:\t%s\n", meta.DatabaseName)
 			}

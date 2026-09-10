@@ -1,7 +1,6 @@
 package kdbx
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"errors"
 	"fmt"
@@ -10,8 +9,6 @@ import (
 	"path/filepath"
 	"slices"
 	"time"
-
-	"github.com/tobischo/gokeepasslib/v3"
 )
 
 // DefaultBackupCount is how many previous versions of a database are kept
@@ -118,40 +115,40 @@ type encoded struct {
 // database is kept unlocked so that it can be read, so encoding is bracketed by
 // a lock and an unlock — and the unlock has to happen even when the encode
 // fails, or every password in memory is left as unreadable ciphertext.
-func (db *DB) encode() (_ encoded, err error) {
+func (db *DB) encode() (encoded, error) {
+	db.pruneBinaries()
+	setTimeFormat(db.raw, db.header)
+
+	// Fresh randomness for every write, so that two versions of a database
+	// never share an initialisation vector or a salt. It has to happen before
+	// the protected values are locked, because in KDBX 3.1 the key that
+	// protects them is part of what is reseeded.
+	if err := db.header.reseed(); err != nil {
+		return encoded{}, err
+	}
+	db.syncBridge()
+
 	if err := db.raw.LockProtectedEntries(); err != nil {
 		return encoded{}, fmt.Errorf("preparing database for encoding: %w", err)
 	}
 
-	var buf bytes.Buffer
-	encodeErr := gokeepasslib.NewEncoder(&buf).Encode(db.raw)
+	file, content, encodeErr := encodeFile(db.raw, db.header, db.composite)
 
-	// Marshal before unlocking: this has to be the document the encoder just
-	// wrote, which has the protected values in their locked form.
-	var content []byte
-	if encodeErr == nil {
-		content, err = contentXML(db.raw)
-	}
-
-	if unlockErr := db.raw.UnlockProtectedEntries(); unlockErr != nil {
-		return encoded{}, fmt.Errorf("restoring in-memory database after encoding: %w", unlockErr)
+	if err := db.raw.UnlockProtectedEntries(); err != nil {
+		return encoded{}, fmt.Errorf("restoring in-memory database after encoding: %w", err)
 	}
 	if encodeErr != nil {
 		return encoded{}, fmt.Errorf("encoding database: %w", encodeErr)
 	}
-	if err != nil {
-		return encoded{}, err
-	}
-	return encoded{bytes: buf.Bytes(), xml: content}, nil
+	return encoded{bytes: file, xml: content}, nil
 }
 
 // verify decrypts the freshly encoded bytes with the same credentials and
 // compares the result against what was meant to be written. It is the last
 // checkpoint before the original file is touched.
 func (db *DB) verify(enc encoded) error {
-	check := gokeepasslib.NewDatabase()
-	check.Credentials = db.creds
-	if err := gokeepasslib.NewDecoder(bytes.NewReader(enc.bytes)).Decode(check); err != nil {
+	check, _, err := decodeFile(enc.bytes, db.composite)
+	if err != nil {
 		return fmt.Errorf("verifying encoded database: it does not decrypt: %w", err)
 	}
 
@@ -310,3 +307,9 @@ func syncDir(dir string) error {
 	}
 	return nil
 }
+
+// readFile and writeFile exist so tests can damage a file deliberately without
+// reaching for os directly in a way that hides what is being tested.
+func readFile(path string) ([]byte, error) { return os.ReadFile(path) }
+
+func writeFile(path string, data []byte) error { return os.WriteFile(path, data, 0o600) }
