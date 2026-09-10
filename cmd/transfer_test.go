@@ -197,3 +197,34 @@ func TestExportImportRoundTripThroughTheCLI(t *testing.T) {
 		}
 	}
 }
+
+// TestJSONRoundTripThroughTheCLI is the promise the JSON format makes: a full
+// copy of a database, and a way back in.
+func TestJSONRoundTripThroughTheCLI(t *testing.T) {
+	source := writable(t)
+	dir := t.TempDir()
+	path := filepath.Join(dir, "export.json")
+
+	if _, _, err := runInput(t, source, "", "export", "-o", path); err != nil {
+		t.Fatalf("export = %v", err)
+	}
+
+	target := filepath.Join(dir, "target.kdbx")
+	args := append([]string{"db", "create", target}, fastKDF...)
+	if _, _, err := runFresh(t, "pw\npw\n", args...); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := runFresh(t, "pw\n", "--database", target, "import", path); err != nil {
+		t.Fatalf("import = %v", err)
+	}
+
+	out, err := run2(t, target, "pw", "show", "-s", "Work/Example")
+	if err != nil {
+		t.Fatalf("show = %v\n%s", err, out)
+	}
+	for _, want := range []string{"alice2", "s3cret", "note.txt"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the round trip lost %q:\n%s", want, out)
+		}
+	}
+}

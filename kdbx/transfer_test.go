@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/jim/kpgo/otp"
 )
 
 func exportOf(t *testing.T, db *DB, format Format) string {
@@ -357,4 +359,84 @@ func newEmptyDatabase(t *testing.T) *DB {
 		t.Fatal(err)
 	}
 	return db
+}
+
+// TestJSONRoundTrip is the reason JSON can be imported as well as exported: it
+// is the only format that carries everything back in, attachments included.
+func TestJSONRoundTrip(t *testing.T) {
+	source := openFixture(t)
+
+	entry, err := source.Entry("Work/Example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry.SetProtectedField("token", "abc123")
+	entry.SetField("Environment", "production")
+	entry.SetTags([]string{"work", "email"})
+	if err := entry.SetTOTP(mustParseOTP(t, "JBSWY3DPEHPK3PXP")); err != nil {
+		t.Fatal(err)
+	}
+
+	exported := exportOf(t, source, FormatJSON)
+
+	target := newEmptyDatabase(t)
+	result, err := target.Import(strings.NewReader(exported), FormatJSON, ImportOptions{})
+	if err != nil {
+		t.Fatalf("Import() = %v", err)
+	}
+	if result.Added != 3 {
+		t.Fatalf("imported %d entries, want 3", result.Added)
+	}
+
+	copied, err := target.Entry("Work/Example")
+	if err != nil {
+		t.Fatalf("finding the imported entry: %v", err)
+	}
+	if got, want := copied.Password(), "s3cret"; got != want {
+		t.Errorf("password = %q, want %q", got, want)
+	}
+	if got, want := copied.Field("token"), "abc123"; got != want {
+		t.Errorf("custom field = %q, want %q", got, want)
+	}
+	if got, want := copied.Field("Environment"), "production"; got != want {
+		t.Errorf("custom field = %q, want %q", got, want)
+	}
+	if !copied.HasTOTP() {
+		t.Error("the one-time password did not come across")
+	}
+
+	content, err := copied.Attachment("note.txt")
+	if err != nil {
+		t.Fatalf("the attachment did not come across: %v", err)
+	}
+	if got, want := string(content), "attachment contents\n"; got != want {
+		t.Errorf("attachment = %q, want %q", got, want)
+	}
+}
+
+func mustParseOTP(t *testing.T, secret string) otp.Config {
+	t.Helper()
+
+	config, err := otp.Parse(secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return config
+}
+
+func TestJSONImportRejectsNonsense(t *testing.T) {
+	tests := []string{
+		"not json",
+		"{}",
+		`{"root":{"name":"x"}}`,
+	}
+
+	for _, input := range tests {
+		t.Run(input, func(t *testing.T) {
+			db := newEmptyDatabase(t)
+			if _, err := db.Import(strings.NewReader(input), FormatJSON, ImportOptions{}); err == nil {
+				t.Error("Import() accepted unusable input")
+			}
+		})
+	}
 }

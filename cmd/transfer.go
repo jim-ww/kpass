@@ -23,7 +23,8 @@ delete it when you are done.
 
   xml   the KeePass XML format, which KeePassXC and KeePass can import
   csv   the same columns KeePassXC exports, for other password managers
-  json  a plain tree, for scripts; the only format that carries attachments`,
+  json  a plain tree, for scripts, and the only format that carries
+        attachments back in as well as out`,
 		GroupID: groupRead,
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -112,8 +113,8 @@ func newImportCmd(v *viper.Viper) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "import <file>",
 		Short: "Add entries from an export into the database",
-		Long: `Read entries from a KeePass XML export or a CSV file and add them to the
-database.
+		Long: `Read entries from a KeePass XML export, a CSV file, or a JSON export written
+by kpgo, and add them to the database.
 
 Groups are created as needed. An entry whose path is already taken is skipped
 and reported, unless --replace is given, in which case it is overwritten and its
@@ -174,29 +175,27 @@ The format is taken from the file's extension unless --format says otherwise.`,
 		},
 	}
 
-	cmd.Flags().StringP("format", "f", "", fmt.Sprintf("input format: %v (default: from the file name)", []kdbx.Format{kdbx.FormatXML, kdbx.FormatCSV}))
+	cmd.Flags().StringP("format", "f", "", fmt.Sprintf("input format: %v (default: from the file name)", kdbx.Formats()))
 	cmd.Flags().String("into", "", "put the imported tree under this group")
 	cmd.Flags().Bool("replace", false, "overwrite entries that are already there")
 	cmd.Flags().Bool("keep-root-group", false, "keep the exported root group as a group of its own")
-	cmd.RegisterFlagCompletionFunc("format", completeStrings([]kdbx.Format{kdbx.FormatXML, kdbx.FormatCSV}))
+	cmd.RegisterFlagCompletionFunc("format", completeStrings(kdbx.Formats()))
 	return cmd
 }
 
 func importFormat(cmd *cobra.Command, path string) (kdbx.Format, error) {
 	if name, _ := cmd.Flags().GetString("format"); name != "" {
 		format := kdbx.Format(strings.ToLower(name))
-		if format != kdbx.FormatXML && format != kdbx.FormatCSV {
-			return "", fmt.Errorf("cannot import %q; importable formats are xml and csv", name)
+		if !isFormat(format) {
+			return "", fmt.Errorf("cannot import %q; importable formats are %v", name, kdbx.Formats())
 		}
 		return format, nil
 	}
 
-	switch {
-	case strings.HasSuffix(strings.ToLower(path), ".xml"):
-		return kdbx.FormatXML, nil
-	case strings.HasSuffix(strings.ToLower(path), ".csv"):
-		return kdbx.FormatCSV, nil
-	default:
-		return "", fmt.Errorf("cannot tell the format of %q; pass --format", path)
+	for _, format := range kdbx.Formats() {
+		if strings.HasSuffix(strings.ToLower(path), "."+string(format)) {
+			return format, nil
+		}
 	}
+	return "", fmt.Errorf("cannot tell the format of %q; pass --format", path)
 }

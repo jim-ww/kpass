@@ -3,6 +3,7 @@ package kdbx
 import (
 	"encoding/base64"
 	"encoding/csv"
+	"encoding/json"
 	"encoding/xml"
 	"fmt"
 	"io"
@@ -39,8 +40,10 @@ func (db *DB) Import(r io.Reader, format Format, o ImportOptions) (ImportResult,
 		return db.importXML(r, o)
 	case FormatCSV:
 		return db.importCSV(r, o)
+	case FormatJSON:
+		return db.importJSON(r, o)
 	default:
-		return ImportResult{}, fmt.Errorf("cannot import %q; importable formats are %v", string(format), []Format{FormatXML, FormatCSV})
+		return ImportResult{}, fmt.Errorf("cannot import %q; importable formats are %v", string(format), Formats())
 	}
 }
 
@@ -289,4 +292,61 @@ func decodeXMLBinary(b *gokeepasslib.Binary) ([]byte, error) {
 		return content, nil
 	}
 	return gunzip(content)
+}
+
+// importJSON reads the tree this program exports, which is the only format that
+// carries attachments as well as fields.
+func (db *DB) importJSON(r io.Reader, o ImportOptions) (ImportResult, error) {
+	var parsed jsonDatabase
+	if err := json.NewDecoder(r).Decode(&parsed); err != nil {
+		return ImportResult{}, fmt.Errorf("parsing the import: %w", err)
+	}
+	if parsed.Root == nil {
+		return ImportResult{}, fmt.Errorf("the import contains no groups")
+	}
+
+	var entries []importedEntry
+	collectJSON(parsed.Root, "", &entries)
+	if len(entries) == 0 {
+		return ImportResult{}, fmt.Errorf("the import contains no entries")
+	}
+	return db.addImported(entries, o)
+}
+
+func collectJSON(group *jsonGroup, prefix string, out *[]importedEntry) {
+	path := join(prefix, group.Name)
+
+	for _, entry := range group.Entries {
+		imported := importedEntry{group: path, title: entry.Title, totp: entry.TOTP}
+
+		for _, f := range []struct {
+			key       string
+			value     string
+			protected bool
+		}{
+			{FieldUsername, entry.Username, false},
+			{FieldPassword, entry.Password, true},
+			{FieldURL, entry.URL, false},
+			{FieldNotes, entry.Notes, false},
+		} {
+			imported.fields = append(imported.fields, Field{Key: f.key, Value: f.value, Protected: f.protected})
+		}
+		for key, value := range entry.Fields {
+			imported.fields = append(imported.fields, Field{Key: key, Value: value})
+		}
+
+		for _, a := range entry.Attachments {
+			content, err := base64.StdEncoding.DecodeString(a.Content)
+			if err != nil {
+				continue
+			}
+			imported.attachments = append(imported.attachments, importedAttachment{name: a.Name, content: content})
+		}
+
+		*out = append(*out, imported)
+	}
+
+	for _, child := range group.Groups {
+		collectJSON(child, path, out)
+	}
 }
