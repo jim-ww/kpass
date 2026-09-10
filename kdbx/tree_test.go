@@ -4,6 +4,7 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 )
 
 func TestEntryLookup(t *testing.T) {
@@ -227,5 +228,118 @@ func TestRemoveField(t *testing.T) {
 	}
 	if e.HasField(FieldURL) {
 		t.Error("removed field came back after a save")
+	}
+}
+
+func TestTags(t *testing.T) {
+	db := openFixture(t)
+	entry, err := db.Entry("Work/Example")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := entry.Tags(); len(got) != 0 {
+		t.Errorf("Tags() = %v, want none", got)
+	}
+
+	entry.SetTags([]string{"work", " email ", "work", ""})
+	got := entry.Tags()
+	if !slices.Equal(got, []string{"work", "email"}) {
+		t.Errorf("Tags() = %v, want the trimmed unique list", got)
+	}
+	if !entry.HasTag("WORK") {
+		t.Error("HasTag is case sensitive")
+	}
+	if entry.HasTag("personal") {
+		t.Error("HasTag reported a tag that is not there")
+	}
+
+	if err := db.Save(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := Open(db.Path(), creds())
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry, err = reopened.Entry("Work/Example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := entry.Tags(); !slices.Equal(got, []string{"work", "email"}) {
+		t.Errorf("tags after a save = %v", got)
+	}
+
+	if got := reopened.Tags(); !slices.Equal(got, []string{"email", "work"}) {
+		t.Errorf("database Tags() = %v, want them sorted", got)
+	}
+	if got := reopened.Tagged("email"); len(got) != 1 {
+		t.Errorf("Tagged() = %v, want the entry", got)
+	}
+	// A tag is searchable, which is the only reason to have one.
+	if got := reopened.Search("email"); len(got) != 1 {
+		t.Errorf("Search() = %v, want the tagged entry", got)
+	}
+}
+
+func TestExpiry(t *testing.T) {
+	db := openFixture(t)
+	entry, err := db.Entry("Work/Example")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, ok := entry.Expires(); ok {
+		t.Error("the fixture entry already expires")
+	}
+
+	past := time.Now().Add(-time.Hour)
+	entry.SetExpiry(past)
+	at, ok := entry.Expires()
+	if !ok || !at.Equal(past) {
+		t.Errorf("Expires() = %v, %v, want %v", at, ok, past)
+	}
+	if !entry.Expired() {
+		t.Error("an entry whose expiry has passed is not reported as expired")
+	}
+
+	entry.SetExpiry(time.Now().Add(time.Hour))
+	if entry.Expired() {
+		t.Error("an entry expiring in the future is reported as expired")
+	}
+
+	entry.ClearExpiry()
+	if _, ok := entry.Expires(); ok {
+		t.Error("the expiry was not cleared")
+	}
+
+	if err := db.Save(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestIcon(t *testing.T) {
+	db := openFixture(t)
+	entry, err := db.Entry("Work/Example")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	entry.SetIcon(12)
+	if got := entry.Icon(); got != 12 {
+		t.Errorf("Icon() = %d, want 12", got)
+	}
+	if err := db.Save(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := Open(db.Path(), creds())
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry, err = reopened.Entry("Work/Example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := entry.Icon(); got != 12 {
+		t.Errorf("icon after a save = %d, want 12", got)
 	}
 }

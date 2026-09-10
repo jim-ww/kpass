@@ -183,7 +183,7 @@ type jsonEntry struct {
 	Notes       string            `json:"notes,omitempty"`
 	Fields      map[string]string `json:"fields,omitempty"`
 	TOTP        string            `json:"totp,omitempty"`
-	Tags        string            `json:"tags,omitempty"`
+	Tags        []string          `json:"tags,omitempty"`
 	Created     time.Time         `json:"created,omitzero"`
 	Modified    time.Time         `json:"modified,omitzero"`
 	Expires     time.Time         `json:"expires,omitzero"`
@@ -245,7 +245,7 @@ func jsonEntryOf(e *Entry) (jsonEntry, error) {
 		Password: e.Password(),
 		URL:      e.URL(),
 		Notes:    e.Notes(),
-		Tags:     e.raw.Tags,
+		Tags:     e.Tags(),
 		Created:  e.Created(),
 		Modified: e.Modified(),
 	}

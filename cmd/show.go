@@ -103,6 +103,9 @@ func showEntry(cmd *cobra.Command, entry *kdbx.Entry, reveal bool) {
 		fmt.Fprintf(w, "%s:\t%s\n", f.Key, value)
 	}
 
+	if tags := entry.Tags(); len(tags) > 0 {
+		fmt.Fprintf(w, "Tags:\t%s\n", strings.Join(tags, ", "))
+	}
 	if entry.HasTOTP() {
 		fmt.Fprintf(w, "TOTP:\t%s\n", totpSummary(entry, reveal))
 	}

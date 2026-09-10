@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"strings"
 	"testing"
+	"time"
 )
 
 // runInput drives the command tree with extra lines of input after the database
@@ -440,5 +441,101 @@ func TestEditGeneratesNewPassword(t *testing.T) {
 	}
 	if strings.TrimSpace(stored) != generated {
 		t.Errorf("stored %q, want the generated %q", strings.TrimSpace(stored), generated)
+	}
+}
+
+func TestTagsAndExpiry(t *testing.T) {
+	db := writable(t)
+
+	if _, _, err := runInput(t, db, "", "edit", "Work/Example", "--tags", "work,email", "--expires", "+90d"); err != nil {
+		t.Fatalf("edit = %v", err)
+	}
+
+	out, err := run(t, db, "show", "Work/Example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "work, email") {
+		t.Errorf("tags were not set:\n%s", out)
+	}
+	if !strings.Contains(out, "Expires:") {
+		t.Errorf("expiry was not set:\n%s", out)
+	}
+
+	found, err := run(t, db, "search", "--tag", "email")
+	if err != nil {
+		t.Fatalf("search --tag = %v\n%s", err, found)
+	}
+	if !strings.Contains(found, "Work/Example") {
+		t.Errorf("the tagged entry was not found:\n%s", found)
+	}
+
+	if _, _, err := runInput(t, db, "", "edit", "Work/Example", "--no-expires"); err != nil {
+		t.Fatalf("edit --no-expires = %v", err)
+	}
+	out, err = run(t, db, "show", "Work/Example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out, "Expires:") {
+		t.Errorf("the expiry was not cleared:\n%s", out)
+	}
+}
+
+func TestExpiredEntryIsMarked(t *testing.T) {
+	db := writable(t)
+
+	if _, _, err := runInput(t, db, "", "edit", "Work/Example", "--expires", "2000-01-01"); err != nil {
+		t.Fatal(err)
+	}
+
+	out, err := run(t, db, "show", "Work/Example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "expired") {
+		t.Errorf("an entry past its expiry is not marked:\n%s", out)
+	}
+
+	listing, err := run(t, db, "ls", "-lR")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(listing, "expired") {
+		t.Errorf("a long listing does not mark expired entries:\n%s", listing)
+	}
+}
+
+func TestExpiryFormats(t *testing.T) {
+	tests := []struct {
+		input string
+		bad   bool
+	}{
+		{"2027-01-31", false},
+		{"2027-01-31 15:04", false},
+		{"2027-01-31T15:04:05Z", false},
+		{"+90d", false},
+		{"+6m", false},
+		{"+1y", false},
+		{"+2w", false},
+		{"+24h", false},
+		{"next tuesday", true},
+		{"+banana", true},
+		{"", true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.input, func(t *testing.T) {
+			_, err := parseWhen(tt.input, time.Now())
+			if (err != nil) != tt.bad {
+				t.Errorf("parseWhen(%q) error = %v, want error %v", tt.input, err, tt.bad)
+			}
+		})
+	}
+}
+
+func TestSearchNeedsSomethingToSearchFor(t *testing.T) {
+	if _, _, err := runInput(t, fixture, "", "search"); err == nil {
+		t.Error("search with nothing to search for was accepted")
 	}
 }

@@ -4,31 +4,50 @@ import (
 	"fmt"
 	"text/tabwriter"
 
+	"github.com/jim/kpgo/kdbx"
+
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 )
 
 func newSearchCmd(v *viper.Viper) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:     "search <term>",
+		Use:     "search [term]",
 		Aliases: []string{"find"},
 		Short:   "Find entries by title, username, URL or notes",
 		Long: `Print the path of every entry whose title, username, URL or notes contains
 the term, compared without regard to case. Passwords are never searched.`,
 		GroupID: groupRead,
-		Args:    cobra.ExactArgs(1),
+		Args:    cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			db, err := openDatabase(cmd, v)
 			if err != nil {
 				return err
 			}
 
-			found := db.Search(args[0])
+			tag, _ := cmd.Flags().GetString("tag")
+			if tag == "" && len(args) == 0 {
+				return fmt.Errorf("nothing to search for: give a term, or --tag")
+			}
+
+			var found []*kdbx.Entry
+			switch {
+			case tag != "" && len(args) == 1:
+				for _, entry := range db.Search(args[0]) {
+					if entry.HasTag(tag) {
+						found = append(found, entry)
+					}
+				}
+			case tag != "":
+				found = db.Tagged(tag)
+			default:
+				found = db.Search(args[0])
+			}
 			if len(found) == 0 {
 				if asJSON(cmd) {
 					return writeJSON(cmd.OutOrStdout(), []entryView{})
 				}
-				return fmt.Errorf("no entry matches %q", args[0])
+				return fmt.Errorf("no entry matches")
 			}
 
 			if asJSON(cmd) {
@@ -54,6 +73,8 @@ the term, compared without regard to case. Passwords are never searched.`,
 		},
 	}
 
+	cmd.Flags().String("tag", "", "only entries carrying this tag")
+	cmd.RegisterFlagCompletionFunc("tag", completeTags(v))
 	cmd.Flags().BoolP("long", "l", false, "show the username and URL of each match")
 	addOutputFlags(cmd)
 	return cmd

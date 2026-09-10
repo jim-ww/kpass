@@ -3,6 +3,7 @@ package kdbx
 import (
 	"iter"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/tobischo/gokeepasslib/v3"
@@ -180,4 +181,61 @@ func timeOf(t *w.TimeWrapper) time.Time {
 		return time.Time{}
 	}
 	return t.Time
+}
+
+// Tags returns the entry's tags. KeePass stores them as one semicolon
+// separated string; they are easier to work with as a list.
+func (e *Entry) Tags() []string {
+	raw := strings.FieldsFunc(e.raw.Tags, func(r rune) bool { return r == ';' || r == ',' })
+
+	tags := make([]string, 0, len(raw))
+	for _, tag := range raw {
+		if trimmed := strings.TrimSpace(tag); trimmed != "" {
+			tags = append(tags, trimmed)
+		}
+	}
+	return tags
+}
+
+// SetTags replaces the entry's tags.
+func (e *Entry) SetTags(tags []string) {
+	cleaned := make([]string, 0, len(tags))
+	for _, tag := range tags {
+		if trimmed := strings.TrimSpace(tag); trimmed != "" && !slices.Contains(cleaned, trimmed) {
+			cleaned = append(cleaned, trimmed)
+		}
+	}
+	e.raw.Tags = strings.Join(cleaned, ";")
+	e.touch()
+}
+
+// HasTag reports whether the entry carries a tag, compared without regard to
+// case.
+func (e *Entry) HasTag(tag string) bool {
+	return slices.ContainsFunc(e.Tags(), func(have string) bool {
+		return strings.EqualFold(have, tag)
+	})
+}
+
+// Icon returns the entry's icon number in the standard KeePass icon set.
+func (e *Entry) Icon() int64 { return e.raw.IconID }
+
+// SetIcon changes the entry's icon.
+func (e *Entry) SetIcon(icon int64) {
+	e.raw.IconID = icon
+	e.touch()
+}
+
+// SetExpiry makes the entry expire at a time.
+func (e *Entry) SetExpiry(at time.Time) {
+	stamp := wrapTime(at)
+	e.raw.Times.ExpiryTime = &stamp
+	e.raw.Times.Expires = w.NewBoolWrapper(true)
+	e.touch()
+}
+
+// ClearExpiry makes the entry not expire.
+func (e *Entry) ClearExpiry() {
+	e.raw.Times.Expires = w.NewBoolWrapper(false)
+	e.touch()
 }

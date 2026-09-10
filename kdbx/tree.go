@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"iter"
+	"slices"
 	"strings"
 
 	"github.com/tobischo/gokeepasslib/v3"
@@ -164,14 +165,14 @@ func (db *DB) Entry(path string) (*Entry, error) {
 	return nil, fmt.Errorf("entry %q: %w", path, ErrNotFound)
 }
 
-// Search returns every entry whose title, username, URL or notes contains query,
-// compared case-insensitively. Passwords are never searched.
+// Search returns every entry whose title, username, URL, notes or tags contains
+// query, compared case-insensitively. Passwords are never searched.
 func (db *DB) Search(query string) []*Entry {
 	q := strings.ToLower(query)
 
 	var found []*Entry
 	for e := range db.Entries() {
-		haystack := []string{e.Title(), e.Username(), e.URL(), e.Notes()}
+		haystack := append([]string{e.Title(), e.Username(), e.URL(), e.Notes()}, e.Tags()...)
 		for _, h := range haystack {
 			if strings.Contains(strings.ToLower(h), q) {
 				found = append(found, e)
@@ -180,6 +181,33 @@ func (db *DB) Search(query string) []*Entry {
 		}
 	}
 	return found
+}
+
+// Tagged returns every entry carrying a tag.
+func (db *DB) Tagged(tag string) []*Entry {
+	var found []*Entry
+	for e := range db.Entries() {
+		if e.HasTag(tag) {
+			found = append(found, e)
+		}
+	}
+	return found
+}
+
+// Tags lists every tag in the database, sorted and without duplicates.
+func (db *DB) Tags() []string {
+	var all []string
+	for e := range db.Entries() {
+		for _, tag := range e.Tags() {
+			if !slices.ContainsFunc(all, func(have string) bool { return strings.EqualFold(have, tag) }) {
+				all = append(all, tag)
+			}
+		}
+	}
+	slices.SortFunc(all, func(a, b string) int {
+		return strings.Compare(strings.ToLower(a), strings.ToLower(b))
+	})
+	return all
 }
 
 func splitPath(path string) []string {

@@ -57,6 +57,7 @@ The last path element becomes the entry's title. Without --password-prompt or
 	}
 
 	addEntryFlags(cmd.Flags())
+	cmd.RegisterFlagCompletionFunc("tags", completeTags(v))
 	cmd.ValidArgsFunction = completeGroups(v)
 	return cmd
 }
@@ -124,6 +125,7 @@ The previous state is kept in the entry's history, so an edit can be undone with
 
 	cmd.ValidArgsFunction = completeEntries(v)
 	cmd.RegisterFlagCompletionFunc("remove-field", completeFields(v))
+	cmd.RegisterFlagCompletionFunc("tags", completeTags(v))
 	return cmd
 }
 
@@ -133,6 +135,7 @@ func anyEntryFlagChanged(cmd *cobra.Command) bool {
 	for _, name := range []string{
 		"title", "username", "url", "notes", "field", "protected-field",
 		"remove-field", "password-prompt", "generate", "totp",
+		"tags", "icon", "expires", "no-expires",
 	} {
 		if cmd.Flags().Changed(name) {
 			return true

@@ -177,3 +177,21 @@ func completeFieldsAfterEntry(v *viper.Viper) func(*cobra.Command, []string, str
 		return completeFields(v)(cmd, args, toComplete)
 	}
 }
+
+// completeTags completes the tags already in use.
+func completeTags(v *viper.Viper) func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
+	return func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+		db, ok := openForCompletion(cmd, v)
+		if !ok {
+			return nil, cobra.ShellCompDirectiveNoFileComp
+		}
+
+		var out []string
+		for _, tag := range db.Tags() {
+			if strings.HasPrefix(strings.ToLower(tag), strings.ToLower(toComplete)) {
+				out = append(out, tag)
+			}
+		}
+		return out, cobra.ShellCompDirectiveNoFileComp
+	}
+}

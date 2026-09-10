@@ -22,6 +22,8 @@ type entryView struct {
 	Notes       string            `json:"notes,omitempty"`
 	Group       string            `json:"group"`
 	UUID        string            `json:"uuid"`
+	Tags        []string          `json:"tags,omitempty"`
+	Icon        int64             `json:"icon"`
 	Fields      map[string]string `json:"fields,omitempty"`
 	TOTP        bool              `json:"totp"`
 	Expired     bool              `json:"expired,omitempty"`
@@ -48,6 +50,8 @@ func viewOf(entry *kdbx.Entry, reveal bool) entryView {
 		Notes:    entry.Notes(),
 		Group:    entry.Group().Path(),
 		UUID:     fmt.Sprintf("%x", uuid[:]),
+		Tags:     entry.Tags(),
+		Icon:     entry.Icon(),
 		TOTP:     entry.HasTOTP(),
 		Expired:  entry.Expired(),
 		Created:  entry.Created(),
