@@ -113,6 +113,46 @@ func Open(path string, creds Credentials) (*DB, error) {
 	}, nil
 }
 
+// OpenWithSameCredentials opens another database with the credentials this one
+// was opened with. It exists so a merge between two copies of the same database
+// does not have to ask for the same passphrase twice, and so that passphrase
+// does not have to be kept around to make that possible.
+func (db *DB) OpenWithSameCredentials(path string) (*DB, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("reading %s: %w", path, err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, fmt.Errorf("stating %s: %w", path, err)
+	}
+
+	raw, h, err := decodeFile(data, db.composite)
+	if err != nil {
+		if errors.Is(err, ErrWrongCredentials) {
+			return nil, fmt.Errorf("%s does not open with this database's credentials", path)
+		}
+		return nil, fmt.Errorf("reading %s: %w", path, err)
+	}
+
+	fidelity, err := checkFidelity(raw)
+	if err != nil {
+		return nil, fmt.Errorf("checking %s for round-trip fidelity: %w", path, err)
+	}
+	if err := raw.UnlockProtectedEntries(); err != nil {
+		return nil, fmt.Errorf("decrypting protected values: %w", err)
+	}
+
+	return &DB{
+		path:      path,
+		composite: db.composite,
+		raw:       raw,
+		header:    h,
+		opened:    fileState{size: info.Size(), sum: sha256.Sum256(data)},
+		fidelity:  fidelity,
+	}, nil
+}
+
 // Path returns the file the database was opened from.
 func (db *DB) Path() string { return db.path }
 

@@ -320,14 +320,8 @@ anything in it is only deleted with --recursive.`,
 }
 
 func countContents(g *kdbx.Group) int {
-	n := 0
-	for range g.Walk() {
-		n++
-	}
-	for range g.Groups() {
-		n++
-	}
-	return n
+	entries, groups := g.Count()
+	return entries + groups
 }
 
 // splitEntryPath splits an entry path into the group part and the title.

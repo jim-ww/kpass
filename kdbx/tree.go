@@ -198,3 +198,15 @@ func join(base, name string) string {
 	}
 	return base + PathSeparator + name
 }
+
+// Count reports how many entries and subgroups a group holds, at any depth.
+func (g *Group) Count() (entries, groups int) {
+	for range g.Walk() {
+		entries++
+	}
+	for child := range g.Groups() {
+		_, nested := child.Count()
+		groups += 1 + nested
+	}
+	return entries, groups
+}

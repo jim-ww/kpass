@@ -114,3 +114,8 @@ func (e *Entry) ClearHistory() int {
 	e.raw.Histories = nil
 	return n
 }
+
+// wrapTime renders a time the way the database stores it.
+func wrapTime(at time.Time) w.TimeWrapper {
+	return w.TimeWrapper{Time: at}
+}

@@ -107,10 +107,14 @@ func (db *DB) Delete(e *Entry) error {
 // DeletePermanently removes an entry outright, recording it as deleted so that
 // merging with another copy of the database does not bring it back.
 func (db *DB) DeletePermanently(e *Entry) error {
-	if err := e.group.removeEntry(e.raw.UUID); err != nil {
+	// The identifier has to be taken before the removal: deleting from the
+	// slice zeroes the slot the handle points at.
+	uuid := e.raw.UUID
+
+	if err := e.group.removeEntry(uuid); err != nil {
 		return err
 	}
-	db.recordDeletion(e.raw.UUID)
+	db.recordDeletion(uuid)
 	e.raw = nil
 	return nil
 }
