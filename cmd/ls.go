@@ -42,6 +42,7 @@ With no argument the root group is listed. Group names end in a slash.`,
 	}
 
 	cmd.Flags().BoolP("recursive", "R", false, "descend into subgroups")
+	cmd.ValidArgsFunction = completeGroups(v)
 	return cmd
 }
 

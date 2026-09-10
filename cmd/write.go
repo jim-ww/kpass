@@ -57,6 +57,7 @@ The last path element becomes the entry's title. Without --password-prompt or
 	}
 
 	addEntryFlags(cmd.Flags())
+	cmd.ValidArgsFunction = completeGroups(v)
 	return cmd
 }
 
@@ -120,6 +121,9 @@ The previous state is kept in the entry's history, so an edit can be undone with
 	addEntryFlags(cmd.Flags())
 	cmd.Flags().StringP("title", "t", "", "new title")
 	cmd.Flags().StringArray("remove-field", nil, "remove a field; repeatable")
+
+	cmd.ValidArgsFunction = completeEntries(v)
+	cmd.RegisterFlagCompletionFunc("remove-field", completeFields(v))
 	return cmd
 }
 
@@ -190,11 +194,12 @@ asked about first unless --force is given.`,
 	}
 
 	cmd.Flags().BoolP("force", "f", false, "do not ask before deleting permanently")
+	cmd.ValidArgsFunction = completeEntries(v)
 	return cmd
 }
 
 func newMoveCmd(v *viper.Viper) *cobra.Command {
-	return &cobra.Command{
+	cmd := &cobra.Command{
 		Use:     "mv <entry|group> <group>",
 		Aliases: []string{"move"},
 		Short:   "Move an entry or a group",
@@ -233,10 +238,13 @@ The destination group must already exist; use mkdir to create it.`,
 			return s.save(db)
 		},
 	}
+
+	cmd.ValidArgsFunction = completeEntriesThenGroups(v)
+	return cmd
 }
 
 func newMkdirCmd(v *viper.Viper) *cobra.Command {
-	return &cobra.Command{
+	cmd := &cobra.Command{
 		Use:     "mkdir <group>",
 		Short:   "Create a group",
 		Long:    `Create a group, along with any groups above it that do not exist yet.`,
@@ -262,6 +270,9 @@ func newMkdirCmd(v *viper.Viper) *cobra.Command {
 			return nil
 		},
 	}
+
+	cmd.ValidArgsFunction = completeGroups(v)
+	return cmd
 }
 
 func newRmdirCmd(v *viper.Viper) *cobra.Command {
@@ -316,6 +327,7 @@ anything in it is only deleted with --recursive.`,
 
 	cmd.Flags().BoolP("recursive", "R", false, "delete the group even if it is not empty")
 	cmd.Flags().BoolP("force", "f", false, "do not ask before deleting permanently")
+	cmd.ValidArgsFunction = completeGroups(v)
 	return cmd
 }
 

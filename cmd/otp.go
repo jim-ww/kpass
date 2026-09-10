@@ -50,6 +50,7 @@ it stays valid is reported on standard error.`,
 
 	cmd.Flags().BoolP("follow", "f", false, "keep printing a new code as each one expires")
 	cmd.Flags().Bool("uri", false, "print the otpauth URI instead of a code")
+	cmd.ValidArgsFunction = completeEntries(v)
 	cmd.AddCommand(newOTPSetCmd(v), newOTPRemoveCmd(v))
 	return cmd
 }

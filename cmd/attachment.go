@@ -28,7 +28,7 @@ func newAttachmentCmd(v *viper.Viper) *cobra.Command {
 }
 
 func newAttachmentListCmd(v *viper.Viper) *cobra.Command {
-	return &cobra.Command{
+	cmd := &cobra.Command{
 		Use:     "ls <entry>",
 		Aliases: []string{"list"},
 		Short:   "List an entry's attachments",
@@ -55,6 +55,9 @@ func newAttachmentListCmd(v *viper.Viper) *cobra.Command {
 			return nil
 		},
 	}
+
+	cmd.ValidArgsFunction = completeEntries(v)
+	return cmd
 }
 
 func newAttachmentExportCmd(v *viper.Viper) *cobra.Command {
@@ -94,6 +97,7 @@ The destination is not overwritten unless --force is given.`,
 	}
 
 	cmd.Flags().BoolP("force", "f", false, "overwrite an existing file")
+	cmd.ValidArgsFunction = completeAttachments(v)
 	return cmd
 }
 
@@ -154,11 +158,13 @@ name is given. An attachment of the same name is replaced.`,
 			return s.save(db)
 		},
 	}
+
+	cmd.ValidArgsFunction = completeEntries(v)
 	return cmd
 }
 
 func newAttachmentRemoveCmd(v *viper.Viper) *cobra.Command {
-	return &cobra.Command{
+	cmd := &cobra.Command{
 		Use:     "rm <entry> <name>",
 		Aliases: []string{"remove"},
 		Short:   "Remove an attachment from an entry",
@@ -179,4 +185,7 @@ func newAttachmentRemoveCmd(v *viper.Viper) *cobra.Command {
 			return s.save(db)
 		},
 	}
+
+	cmd.ValidArgsFunction = completeAttachments(v)
+	return cmd
 }

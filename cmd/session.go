@@ -25,11 +25,7 @@ type session struct {
 }
 
 func newSession(cmd *cobra.Command, v *viper.Viper) *session {
-	s := &session{cmd: cmd, v: v, p: newPrompter(cmd), agent: connectAgent(v)}
-	if s.agent != nil {
-		cobra.OnFinalize(func() { s.agent.Close() })
-	}
-	return s
+	return &session{cmd: cmd, v: v, p: newPrompter(cmd), agent: connectAgent(v)}
 }
 
 // open resolves the database location and credentials and opens the database.

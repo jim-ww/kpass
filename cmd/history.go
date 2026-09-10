@@ -27,7 +27,7 @@ func newHistoryCmd(v *viper.Viper) *cobra.Command {
 }
 
 func newHistoryListCmd(v *viper.Viper) *cobra.Command {
-	return &cobra.Command{
+	cmd := &cobra.Command{
 		Use:     "ls <entry>",
 		Aliases: []string{"list"},
 		Short:   "List an entry's previous versions",
@@ -61,6 +61,9 @@ func newHistoryListCmd(v *viper.Viper) *cobra.Command {
 			return nil
 		},
 	}
+
+	cmd.ValidArgsFunction = completeEntries(v)
+	return cmd
 }
 
 func newHistoryShowCmd(v *viper.Viper) *cobra.Command {
@@ -92,11 +95,12 @@ Version numbers are the ones "kpgo history ls" prints.`,
 	}
 
 	cmd.Flags().BoolP("show-protected", "s", false, "reveal protected fields")
+	cmd.ValidArgsFunction = completeEntries(v)
 	return cmd
 }
 
 func newHistoryRestoreCmd(v *viper.Viper) *cobra.Command {
-	return &cobra.Command{
+	cmd := &cobra.Command{
 		Use:   "restore <entry> [index]",
 		Short: "Restore a previous version of an entry",
 		Long: `Replace an entry with one of its previous versions, the most recent one by
@@ -129,10 +133,13 @@ itself be undone. Version numbers are the ones "kpgo history ls" prints.`,
 			return nil
 		},
 	}
+
+	cmd.ValidArgsFunction = completeEntries(v)
+	return cmd
 }
 
 func newHistoryClearCmd(v *viper.Viper) *cobra.Command {
-	return &cobra.Command{
+	cmd := &cobra.Command{
 		Use:   "clear <entry>",
 		Short: "Remove an entry's previous versions",
 		Args:  cobra.ExactArgs(1),
@@ -159,6 +166,9 @@ func newHistoryClearCmd(v *viper.Viper) *cobra.Command {
 			return nil
 		},
 	}
+
+	cmd.ValidArgsFunction = completeEntries(v)
+	return cmd
 }
 
 // historyIndex resolves the optional version argument, defaulting to the most

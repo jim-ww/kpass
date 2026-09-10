@@ -186,3 +186,82 @@ func TestAgentCommandsWithoutAnAgent(t *testing.T) {
 		})
 	}
 }
+
+// TestCompletionNeedsAnUnlockedAgent covers the rule that makes completion
+// usable at all: it must never prompt, so it offers nothing unless the agent
+// already holds the keys.
+func TestCompletionNeedsAnUnlockedAgent(t *testing.T) {
+	socket := startAgent(t)
+	db := writable(t)
+
+	out, _, err := runAgent(t, socket, db, "", "__complete", "show", "")
+	if err != nil {
+		t.Fatalf("completion with a locked agent = %v", err)
+	}
+	if strings.Contains(out, "Work/Example") {
+		t.Errorf("completion offered entries without the database being unlocked:\n%s", out)
+	}
+
+	if _, _, err := runAgent(t, socket, db, fixturePass+"\n", "ls"); err != nil {
+		t.Fatal(err)
+	}
+
+	out, _, err = runAgent(t, socket, db, "", "__complete", "show", "")
+	if err != nil {
+		t.Fatalf("completion with an unlocked agent = %v", err)
+	}
+	for _, want := range []string{"Work/Example", "Work/Servers/host1"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("completion is missing %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestCompletesGroupsAndFields(t *testing.T) {
+	socket := startAgent(t)
+	db := writable(t)
+
+	if _, _, err := runAgent(t, socket, db, fixturePass+"\n", "ls"); err != nil {
+		t.Fatal(err)
+	}
+
+	out, _, err := runAgent(t, socket, db, "", "__complete", "mkdir", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "Work/Servers") {
+		t.Errorf("group completion is missing a group:\n%s", out)
+	}
+
+	out, _, err = runAgent(t, socket, db, "", "__complete", "clip", "Work/Example", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "Password") || !strings.Contains(out, "UserName") {
+		t.Errorf("field completion is missing fields:\n%s", out)
+	}
+
+	out, _, err = runAgent(t, socket, db, "", "__complete", "attachment", "export", "Work/Example", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "note.txt") {
+		t.Errorf("attachment completion is missing the attachment:\n%s", out)
+	}
+}
+
+// TestCompletionWithoutAnAgentIsSilent checks the fallback: no agent means no
+// completions and no error, not a passphrase prompt in the middle of a
+// keystroke.
+func TestCompletionWithoutAnAgentIsSilent(t *testing.T) {
+	socket := filepath.Join(t.TempDir(), "nothing-here.sock")
+	db := writable(t)
+
+	out, _, err := runAgent(t, socket, db, "", "__complete", "show", "")
+	if err != nil {
+		t.Fatalf("completion without an agent = %v", err)
+	}
+	if strings.Contains(out, "Work/") {
+		t.Errorf("completion offered entries with no agent running:\n%s", out)
+	}
+}

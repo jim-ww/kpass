@@ -56,6 +56,9 @@ to use in scripts.`,
 	cmd.Flags().StringArrayP("attribute", "a", nil, "print only this field's value; repeatable")
 	cmd.Flags().BoolP("show-protected", "s", false, "reveal protected fields")
 	cmd.Flags().BoolP("totp", "t", false, "print the one-time password instead of the entry")
+
+	cmd.ValidArgsFunction = completeEntries(v)
+	cmd.RegisterFlagCompletionFunc("attribute", completeFields(v))
 	return cmd
 }
 

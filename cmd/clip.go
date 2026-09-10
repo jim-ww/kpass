@@ -67,6 +67,7 @@ which nothing here can clear.`,
 
 	cmd.Flags().DurationP("timeout", "t", 10*time.Second, "clear the clipboard after this long; 0 to leave it")
 	cmd.Flags().Bool("totp", false, "copy the one-time password instead of a field")
+	cmd.ValidArgsFunction = completeFieldsAfterEntry(v)
 	return cmd
 }
 
