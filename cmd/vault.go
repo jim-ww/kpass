@@ -33,7 +33,7 @@ func (v *agentVault) Database() (*kdbx.DB, error) {
 	if _, held := v.server.Composite(v.path); !held {
 		return nil, browser.ErrLocked
 	}
-	return kdbx.Open(v.path, kdbx.Credentials{KeyFile: v.keyFile}, kdbx.WithKeyStore(v.server))
+	return kdbx.Open(v.path, kdbx.Credentials{KeyFile: v.keyFile}, kdbx.WithKeyStore(v.server), kdbx.WithFidelityCache(v.server))
 }
 
 func (v *agentVault) Save(db *kdbx.DB) error {

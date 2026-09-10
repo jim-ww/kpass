@@ -46,10 +46,10 @@ func (k DiffKind) destructive() bool {
 
 // Difference is one discrepancy found by a fidelity check.
 type Difference struct {
-	Kind DiffKind
-	Path string // slash-separated element path, e.g. "KeePassFile/Meta/CustomData/Item"
-	Was  string // value in the original document
-	Now  string // value in the re-encoding
+	Kind DiffKind `json:"kind"`
+	Path string   `json:"path"`          // slash-separated element path
+	Was  string   `json:"was,omitempty"` // value in the original document
+	Now  string   `json:"now,omitempty"` // value in the re-encoding
 }
 
 func (d Difference) String() string {
@@ -71,7 +71,7 @@ func (d Difference) String() string {
 // Fidelity is the result of checking that this program can re-encode a database
 // without losing anything the file contained.
 type Fidelity struct {
-	Differences []Difference
+	Differences []Difference `json:"differences,omitempty"`
 }
 
 // Lossy reports whether re-encoding would drop or alter existing data. A lossy
@@ -154,6 +154,16 @@ func compareNode(a, b *node, path string, diffs *[]Difference) {
 // a dropped element is reported as missing rather than as a cascade of value
 // differences from everything after it shifting position.
 func compareChildren(a, b *node, path string, diffs *[]Difference) {
+	// Most elements in a database are leaves, and most of the rest have a
+	// handful of children; building an index for those costs more than the
+	// comparison it is meant to speed up.
+	if len(a.children) == 0 && len(b.children) == 0 {
+		return
+	}
+	if compareSmallChildren(a, b, path, diffs) {
+		return
+	}
+
 	byName := func(n *node) map[string][]*node {
 		m := make(map[string][]*node, len(n.children))
 		for _, c := range n.children {
@@ -214,6 +224,26 @@ func compareChildren(a, b *node, path string, diffs *[]Difference) {
 	}
 }
 
+// compareSmallChildren handles the common case of two elements whose children
+// are few and in the same order, which is what an unchanged database looks
+// like. It reports whether it was able to do the comparison.
+func compareSmallChildren(a, b *node, path string, diffs *[]Difference) bool {
+	const few = 12
+	if len(a.children) > few || len(b.children) > few || len(a.children) != len(b.children) {
+		return false
+	}
+
+	for i := range a.children {
+		if a.children[i].name != b.children[i].name {
+			return false
+		}
+	}
+	for i := range a.children {
+		compareNode(a.children[i], b.children[i], path+"/"+a.children[i].name, diffs)
+	}
+	return true
+}
+
 func childNames(n *node, keep func(string) bool) []string {
 	names := make([]string, 0, len(n.children))
 	for _, c := range n.children {
@@ -244,4 +274,17 @@ func truncate(s string, n int) string {
 		return s
 	}
 	return s[:n] + "..."
+}
+
+// FidelityVersion changes whenever the check itself changes, so a result
+// remembered by an older version of this program is not trusted by a newer one.
+const FidelityVersion = 1
+
+// FidelityCache remembers what the check found for a file, keyed by the exact
+// bytes it found it in. The check is a pure function of those bytes, so a
+// result for a file that has not changed is still correct — and skipping it is
+// most of what makes opening a large database quick.
+type FidelityCache interface {
+	Fidelity(path string, sum [32]byte) (Fidelity, bool)
+	PutFidelity(path string, sum [32]byte, f Fidelity)
 }

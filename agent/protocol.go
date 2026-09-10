@@ -25,6 +25,11 @@ const (
 	OpList    = "list"
 	OpStop    = "stop"
 	OpVersion = "version"
+
+	// The round-trip check a database is opened with is a pure function of its
+	// bytes, so a result for a file that has not changed can be reused.
+	OpFidelityGet = "fidelity-get"
+	OpFidelityPut = "fidelity-put"
 )
 
 // Request is one message from a client. Byte fields travel as base64, which is
@@ -39,6 +44,11 @@ type Request struct {
 	Fingerprint []byte `json:"fingerprint,omitempty"`
 	// Key is a derived key being handed to the agent to remember.
 	Key []byte `json:"key,omitempty"`
+
+	// Sum identifies a file's exact contents.
+	Sum []byte `json:"sum,omitempty"`
+	// Fidelity is an encoded round-trip check result.
+	Fidelity []byte `json:"fidelity,omitempty"`
 }
 
 // Response is one reply. Error is empty when the request succeeded.
@@ -48,6 +58,7 @@ type Response struct {
 
 	Composite []byte `json:"composite,omitempty"`
 	Key       []byte `json:"key,omitempty"`
+	Fidelity  []byte `json:"fidelity,omitempty"`
 
 	Status *Status `json:"status,omitempty"`
 }

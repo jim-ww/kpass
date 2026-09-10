@@ -43,7 +43,7 @@ func (s *session) open() (*kdbx.DB, error) {
 
 	var opts []kdbx.OpenOption
 	if s.agent != nil {
-		opts = append(opts, kdbx.WithKeyStore(s.agent))
+		opts = append(opts, kdbx.WithKeyStore(s.agent), kdbx.WithFidelityCache(s.agent))
 	}
 
 	creds := kdbx.Credentials{KeyFile: s.v.GetString(keyKeyFile)}
@@ -118,7 +118,7 @@ func (s *session) unlockFunc(path string) func([]byte) (*kdbx.DB, error) {
 
 		var opts []kdbx.OpenOption
 		if s.agent != nil {
-			opts = append(opts, kdbx.WithKeyStore(s.agent))
+			opts = append(opts, kdbx.WithKeyStore(s.agent), kdbx.WithFidelityCache(s.agent))
 		}
 		return kdbx.Open(path, creds, opts...)
 	}

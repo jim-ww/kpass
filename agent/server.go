@@ -10,6 +10,8 @@ import (
 	"io"
 	"log/slog"
 	"net"
+
+	"github.com/jim/kpgo/kdbx"
 	"os"
 	"path/filepath"
 	"slices"
@@ -38,7 +40,14 @@ type Server struct {
 type entry struct {
 	composite []byte
 	derived   map[string][]byte
+	// fidelity holds round-trip check results, keyed by the file's contents.
+	fidelity map[string][]byte
 }
+
+// fidelityKept is how many versions of a file's check result to remember. A
+// file changes on every write, and only the current one is ever asked for, so
+// a couple is plenty.
+const fidelityKept = 4
 
 // ErrAlreadyRunning is returned when another agent already holds the socket.
 var ErrAlreadyRunning = errors.New("another kpgo agent is already running")
@@ -203,6 +212,28 @@ func (s *Server) handle(req Request) Response {
 		}
 		return Response{Found: true, Composite: slices.Clone(held.composite)}
 
+	case OpFidelityGet:
+		held, ok := s.keys[req.Path]
+		if !ok || len(req.Sum) == 0 {
+			return Response{}
+		}
+		encoded, ok := held.fidelity[hex.EncodeToString(req.Sum)]
+		if !ok {
+			return Response{}
+		}
+		return Response{Found: true, Fidelity: slices.Clone(encoded)}
+
+	case OpFidelityPut:
+		if req.Path == "" || len(req.Sum) == 0 {
+			return Response{Error: "remembering a check needs a database and a checksum"}
+		}
+		held := s.entryFor(req.Path)
+		if len(held.fidelity) >= fidelityKept {
+			held.fidelity = map[string][]byte{}
+		}
+		held.fidelity[hex.EncodeToString(req.Sum)] = slices.Clone(req.Fidelity)
+		return Response{}
+
 	case OpCache:
 		if req.Path == "" || len(req.Fingerprint) == 0 || len(req.Key) == 0 {
 			return Response{Error: "caching a derived key needs a database, a fingerprint and a key"}
@@ -242,7 +273,7 @@ func (s *Server) handle(req Request) Response {
 func (s *Server) entryFor(path string) *entry {
 	held, ok := s.keys[path]
 	if !ok {
-		held = &entry{derived: map[string][]byte{}}
+		held = &entry{derived: map[string][]byte{}, fidelity: map[string][]byte{}}
 		s.keys[path] = held
 	}
 	return held
@@ -261,6 +292,9 @@ func (s *Server) wipe(path string) {
 		clear(key)
 		delete(held.derived, k)
 	}
+	// The check results are not secret, but they belong to a database that is
+	// no longer held.
+	clear(held.fidelity)
 	delete(s.keys, path)
 }
 
@@ -392,3 +426,44 @@ func (s *Server) PutDerived(path string, fingerprint, key []byte) {
 
 // Lock makes the agent forget everything it holds.
 func (s *Server) Lock() { s.forgetAll() }
+
+// The agent is also the fidelity cache for anything running inside it, such as
+// the browser integration, which opens the database on every request.
+
+// Fidelity returns a remembered round-trip check for a file's exact contents.
+func (s *Server) Fidelity(path string, sum [32]byte) (kdbx.Fidelity, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	held, ok := s.keys[path]
+	if !ok {
+		return kdbx.Fidelity{}, false
+	}
+	encoded, ok := held.fidelity[hex.EncodeToString(sum[:])]
+	if !ok {
+		return kdbx.Fidelity{}, false
+	}
+
+	var stored storedFidelity
+	if err := json.Unmarshal(encoded, &stored); err != nil || stored.Version != kdbx.FidelityVersion {
+		return kdbx.Fidelity{}, false
+	}
+	return stored.Result, true
+}
+
+// PutFidelity remembers a round-trip check result.
+func (s *Server) PutFidelity(path string, sum [32]byte, f kdbx.Fidelity) {
+	encoded, err := json.Marshal(storedFidelity{Version: kdbx.FidelityVersion, Result: f})
+	if err != nil {
+		return
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	held := s.entryFor(path)
+	if len(held.fidelity) >= fidelityKept {
+		held.fidelity = map[string][]byte{}
+	}
+	held.fidelity[hex.EncodeToString(sum[:])] = encoded
+}

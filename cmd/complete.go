@@ -160,7 +160,7 @@ func openForCompletion(cmd *cobra.Command, v *viper.Viper) (*kdbx.DB, bool) {
 		}
 	}
 
-	db, err := kdbx.Open(path, kdbx.Credentials{KeyFile: keyFile}, kdbx.WithKeyStore(client))
+	db, err := kdbx.Open(path, kdbx.Credentials{KeyFile: keyFile}, kdbx.WithKeyStore(client), kdbx.WithFidelityCache(client))
 	if err != nil {
 		return nil, false
 	}

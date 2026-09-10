@@ -106,12 +106,19 @@ func Open(path string, creds Credentials, opts ...OpenOption) (*DB, error) {
 		return nil, fmt.Errorf("reading %s: %w", path, err)
 	}
 
+	sum := sha256.Sum256(data)
+
 	// The fidelity check has to run before the protected values are unlocked:
 	// unlocking rewrites them, and the comparison is only meaningful against
 	// the document exactly as it was decrypted.
-	fidelity, err := checkFidelity(raw)
-	if err != nil {
-		return nil, fmt.Errorf("checking %s for round-trip fidelity: %w", path, err)
+	fidelity, cached := cachedFidelity(cfg.fidelity, path, sum)
+	if !cached {
+		if fidelity, err = checkFidelity(raw); err != nil {
+			return nil, fmt.Errorf("checking %s for round-trip fidelity: %w", path, err)
+		}
+		if cfg.fidelity != nil {
+			cfg.fidelity.PutFidelity(path, sum, fidelity)
+		}
 	}
 
 	if err := raw.UnlockProtectedEntries(); err != nil {
@@ -127,9 +134,16 @@ func Open(path string, creds Credentials, opts ...OpenOption) (*DB, error) {
 		keys:     keys,
 		raw:      raw,
 		header:   h,
-		opened:   fileState{size: info.Size(), sum: sha256.Sum256(data)},
+		opened:   fileState{size: info.Size(), sum: sum},
 		fidelity: fidelity,
 	}, nil
+}
+
+func cachedFidelity(cache FidelityCache, path string, sum [32]byte) (Fidelity, bool) {
+	if cache == nil {
+		return Fidelity{}, false
+	}
+	return cache.Fidelity(path, sum)
 }
 
 // OpenWithSameCredentials opens another database with the credentials this one

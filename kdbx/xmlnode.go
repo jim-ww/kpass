@@ -1,6 +1,7 @@
 package kdbx
 
 import (
+	"bytes"
 	"encoding/xml"
 	"fmt"
 	"io"
@@ -22,10 +23,17 @@ type node struct {
 
 // parseXML builds a node tree from a KDBX XML document.
 func parseXML(data []byte) (*node, error) {
-	dec := xml.NewDecoder(strings.NewReader(string(data)))
+	// The decoder reads the bytes directly: turning a twelve megabyte document
+	// into a string first would copy all of it for nothing.
+	dec := xml.NewDecoder(bytes.NewReader(data))
 
-	var stack []*node
+	// Nodes come from one growing block rather than one allocation each: a
+	// database of any size is mostly small elements, and the allocator is the
+	// cost that shows up.
+	slab := make([]node, 0, 4096)
+	stack := make([]*node, 0, 32)
 	var root *node
+
 	for {
 		tok, err := dec.Token()
 		if err == io.EOF {
@@ -37,7 +45,11 @@ func parseXML(data []byte) (*node, error) {
 
 		switch t := tok.(type) {
 		case xml.StartElement:
-			n := &node{name: t.Name.Local, attrs: normalizeAttrs(t.Attr)}
+			if len(slab) == cap(slab) {
+				slab = make([]node, 0, cap(slab)*2)
+			}
+			slab = append(slab, node{name: t.Name.Local, attrs: normalizeAttrs(t.Attr)})
+			n := &slab[len(slab)-1]
 			if len(stack) > 0 {
 				parent := stack[len(stack)-1]
 				parent.children = append(parent.children, n)

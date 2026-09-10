@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/jim/kpgo/kdbx"
 )
 
 // start runs an agent for the duration of a test and returns a connected
@@ -251,5 +253,46 @@ func TestUnknownOperation(t *testing.T) {
 	// And it must still work afterwards.
 	if _, err := client.Status(); err != nil {
 		t.Errorf("the agent stopped working after a bad request: %v", err)
+	}
+}
+
+func TestRemembersFidelityChecks(t *testing.T) {
+	_, client := start(t, -1)
+
+	const path = "/tmp/example.kdbx"
+	var sum [32]byte
+	sum[0] = 1
+
+	result := kdbx.Fidelity{Differences: []kdbx.Difference{{Kind: kdbx.DiffExtra, Path: "KeePassFile/Meta/Binaries"}}}
+
+	if _, ok := client.Fidelity(path, sum); ok {
+		t.Error("the agent claimed a result it was never given")
+	}
+
+	client.PutComposite(path, []byte("composite"))
+	client.PutFidelity(path, sum, result)
+
+	got, ok := client.Fidelity(path, sum)
+	if !ok {
+		t.Fatal("the result was not remembered")
+	}
+	if len(got.Differences) != 1 || got.Differences[0].Path != result.Differences[0].Path {
+		t.Errorf("Fidelity() = %+v, want %+v", got, result)
+	}
+
+	// A result belongs to one set of bytes and must not be handed back for
+	// another.
+	var other [32]byte
+	other[0] = 2
+	if _, ok := client.Fidelity(path, other); ok {
+		t.Error("the agent returned a result for different contents")
+	}
+
+	// Locking forgets it along with everything else.
+	if err := client.Lock(); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := client.Fidelity(path, sum); ok {
+		t.Error("a locked agent still holds check results")
 	}
 }
