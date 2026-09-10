@@ -54,7 +54,7 @@ func (m browseModel) viewHeader() string {
 		)
 	}
 
-	counts := t.dim.Render(fmt.Sprintf("%d entries", countEntries(m.db)))
+	counts := t.dim.Render(fmt.Sprintf("%d entries", m.total))
 
 	// The path is the part worth giving up first: the name is short and the
 	// count is small, and neither is worth losing to a long path.
@@ -66,14 +66,6 @@ func (m browseModel) viewHeader() string {
 		zone.Mark("logo", left), "  ", middle, strings.Repeat(" ", gap), counts)
 
 	return lipgloss.NewStyle().Padding(0, 1).Render(truncate(line, m.width-2))
-}
-
-func countEntries(db *kdbx.DB) int {
-	n := 0
-	for range db.Entries() {
-		n++
-	}
-	return n
 }
 
 func (m browseModel) viewFooter() string {
@@ -137,6 +129,12 @@ func (m browseModel) viewSinglePane(height int) string {
 
 // paneBox draws one pane with its title, sized to fit.
 func (m browseModel) paneBox(p pane, width, height int, title string, lines []string) string {
+	return m.paneBoxOf(p, width, height, title, lines, 0, 0)
+}
+
+// paneBoxOf draws a pane, saying how much of a longer list is on screen when
+// there is more than fits.
+func (m browseModel) paneBoxOf(p pane, width, height int, title string, lines []string, shown, total int) string {
 	t := m.theme
 
 	style := t.pane
@@ -144,6 +142,10 @@ func (m browseModel) paneBox(p pane, width, height int, title string, lines []st
 	if m.focus == p {
 		style = t.paneFocused
 		titleStyle = t.paneTitleOn
+	}
+
+	if total > shown && shown > 0 {
+		title = fmt.Sprintf("%s  %s", title, t.dim.Render(fmt.Sprintf("%d of %d", shown, total)))
 	}
 
 	// A pane's width covers its border, and lipgloss counts padding inside the
@@ -185,7 +187,7 @@ func (m browseModel) viewGroups(width, height int) string {
 			}
 		}
 
-		entries, _ := row.group.Count()
+		entries := row.entries
 		label := fmt.Sprintf("%s%s%s", strings.Repeat("  ", row.depth), marker, row.group.Name())
 		if row.depth == 0 {
 			label = fmt.Sprintf("%s%s", marker, displayRootName(row.group))
@@ -209,7 +211,7 @@ func (m browseModel) viewGroups(width, height int) string {
 		lines = append(lines, zone.Mark(fmt.Sprintf("group-%d", i), style.Render(padTo(line, max(width-4, 1)))))
 	}
 
-	return m.paneBox(paneGroups, width, height, "Groups", lines)
+	return m.paneBoxOf(paneGroups, width, height, "Groups", lines, len(lines), len(m.groups))
 }
 
 // displayRootName is what the top of the tree is called: the database's name
@@ -233,6 +235,9 @@ func (m browseModel) viewEntries(width, height int) string {
 		title = "All entries"
 	case group != nil:
 		title = group.Name()
+	}
+	if order := m.order.String(); order != "" {
+		title = fmt.Sprintf("%s (%s)", title, order)
 	}
 
 	if len(m.entries) == 0 {
@@ -279,7 +284,7 @@ func (m browseModel) viewEntries(width, height int) string {
 		lines = append(lines, zone.Mark(fmt.Sprintf("entry-%d", i), style.Render(padTo(line, inner))))
 	}
 
-	return m.paneBox(paneEntries, width, height, title, lines)
+	return m.paneBoxOf(paneEntries, width, height, title, lines, len(lines), len(m.entries))
 }
 
 func (m browseModel) viewDetail(width, height int) string {

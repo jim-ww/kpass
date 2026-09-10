@@ -3,6 +3,7 @@ package tui
 import (
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -1007,5 +1008,73 @@ func TestReloadingWithoutAWayBackIn(t *testing.T) {
 
 	if m.status.kind != statusBad {
 		t.Errorf("status = %q, want it to say why it cannot reopen", m.status.text)
+	}
+}
+
+func TestSorting(t *testing.T) {
+	m := newTestModel(t)
+
+	titles := func(m browseModel) []string {
+		var out []string
+		for _, entry := range m.entries {
+			out = append(out, entry.Title())
+		}
+		return out
+	}
+
+	stored := titles(m)
+	if len(stored) != 4 {
+		t.Fatalf("the list has %d entries", len(stored))
+	}
+
+	m = press(t, m, "S")
+	byTitle := titles(m)
+	if !sort.StringsAreSorted(byTitle) {
+		t.Errorf("sorting by title gave %v", byTitle)
+	}
+	if !strings.Contains(m.View(), "by title") {
+		t.Errorf("the pane does not say how it is sorted:\n%s", m.View())
+	}
+
+	m = press(t, m, "S")
+	if !strings.Contains(m.View(), "by username") {
+		t.Errorf("the second press did not sort by username:\n%s", m.View())
+	}
+
+	m = press(t, m, "S")
+	if !strings.Contains(m.View(), "by when changed") {
+		t.Errorf("the third press did not sort by time:\n%s", m.View())
+	}
+
+	// A fourth press comes back to the order the database holds.
+	m = press(t, m, "S")
+	if got := titles(m); strings.Join(got, ",") != strings.Join(stored, ",") {
+		t.Errorf("the order did not come back to %v, got %v", stored, got)
+	}
+}
+
+// TestCountsAreNotRecomputedPerFrame guards a property that only shows up on a
+// large database: drawing must not walk the whole tree.
+func TestCountsAreNotRecomputedPerFrame(t *testing.T) {
+	m := newTestModel(t)
+
+	if m.total != 4 {
+		t.Errorf("total = %d, want 4", m.total)
+	}
+	if m.groups[0].entries != 4 {
+		t.Errorf("the root row counts %d entries, want 4", m.groups[0].entries)
+	}
+
+	// Adding an entry has to bring the counts up to date.
+	group, err := m.db.Group("Work")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := group.AddEntry("Extra"); err != nil {
+		t.Fatal(err)
+	}
+	m.rebuildGroups()
+	if m.total != 5 {
+		t.Errorf("total = %d after adding an entry, want 5", m.total)
 	}
 }

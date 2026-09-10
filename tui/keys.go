@@ -23,6 +23,7 @@ type keymap struct {
 	Search   key.Binding
 	Clear    key.Binding
 	Reveal   key.Binding
+	Sort     key.Binding
 	CopyPass key.Binding
 	CopyUser key.Binding
 	CopyURL  key.Binding
@@ -65,6 +66,7 @@ func defaultKeys() keymap {
 
 		Search:   key.NewBinding(key.WithKeys("/"), key.WithHelp("/", "search")),
 		Clear:    key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "clear search")),
+		Sort:     key.NewBinding(key.WithKeys("S"), key.WithHelp("S", "sort the list")),
 		Reveal:   key.NewBinding(key.WithKeys("s"), key.WithHelp("s", "reveal")),
 		CopyPass: key.NewBinding(key.WithKeys("c"), key.WithHelp("c", "copy password")),
 		CopyUser: key.NewBinding(key.WithKeys("u"), key.WithHelp("u", "copy username")),

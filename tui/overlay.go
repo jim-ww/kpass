@@ -73,6 +73,7 @@ func (h *helpOverlay) View(width, height int) string {
 			{"o", "copy the one-time password"},
 			{"T", "type it into another window"},
 			{"s", "reveal what is hidden"},
+			{"S", "sort the list"},
 		}},
 		{"Changing things", [][2]string{
 			{"a e d", "add, edit, delete"},

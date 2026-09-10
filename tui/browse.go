@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/charmbracelet/bubbles/textinput"
@@ -30,11 +31,16 @@ func (p pane) String() string {
 }
 
 // groupRow is one line of the group tree, flattened for display.
+//
+// The count is taken when the row is built rather than when it is drawn:
+// counting a group means walking everything under it, and drawing happens on
+// every keystroke.
 type groupRow struct {
 	group    *kdbx.Group
 	depth    int
 	expanded bool
 	children bool
+	entries  int
 }
 
 // browseModel is the main screen: groups on the left, entries in the middle,
@@ -59,6 +65,8 @@ type browseModel struct {
 	search    textinput.Model
 
 	reveal bool
+	order  sortOrder
+	total  int
 	status statusMsg
 
 	overlay overlay
@@ -113,7 +121,13 @@ func (m *browseModel) rebuildGroups() {
 		return
 	}
 
-	m.groups = []groupRow{{group: root, depth: 0, expanded: true, children: hasChildren(root)}}
+	total := 0
+	for range m.db.Entries() {
+		total++
+	}
+	m.total = total
+
+	m.groups = []groupRow{{group: root, depth: 0, expanded: true, children: hasChildren(root), entries: total}}
 	m.appendChildren(root, 1)
 
 	if m.groupIndex >= len(m.groups) {
@@ -124,11 +138,13 @@ func (m *browseModel) rebuildGroups() {
 func (m *browseModel) appendChildren(g *kdbx.Group, depth int) {
 	for child := range g.Groups() {
 		expanded := !m.collapsed[child.Path()]
+		entries, _ := child.Count()
 		m.groups = append(m.groups, groupRow{
 			group:    child,
 			depth:    depth,
 			expanded: expanded,
 			children: hasChildren(child),
+			entries:  entries,
 		})
 		if expanded {
 			m.appendChildren(child, depth+1)
@@ -141,6 +157,54 @@ func hasChildren(g *kdbx.Group) bool {
 		return true
 	}
 	return false
+}
+
+// sortOrder is how the entry list is arranged.
+type sortOrder int
+
+const (
+	// sortStored keeps the order the database holds, which is the order things
+	// were added and the one KeePassXC shows by default.
+	sortStored sortOrder = iota
+	sortTitle
+	sortUsername
+	sortChanged
+)
+
+func (o sortOrder) String() string {
+	switch o {
+	case sortTitle:
+		return "by title"
+	case sortUsername:
+		return "by username"
+	case sortChanged:
+		return "by when changed"
+	default:
+		return ""
+	}
+}
+
+// next cycles to the following order.
+func (o sortOrder) next() sortOrder { return (o + 1) % 4 }
+
+// sortEntries arranges the list, leaving the database itself alone.
+func (m *browseModel) sortEntries() {
+	switch m.order {
+	case sortTitle:
+		slices.SortStableFunc(m.entries, func(a, b *kdbx.Entry) int {
+			return strings.Compare(strings.ToLower(a.Title()), strings.ToLower(b.Title()))
+		})
+	case sortUsername:
+		slices.SortStableFunc(m.entries, func(a, b *kdbx.Entry) int {
+			return strings.Compare(strings.ToLower(a.Username()), strings.ToLower(b.Username()))
+		})
+	case sortChanged:
+		// Most recently changed first: that is what someone sorting by time is
+		// looking for.
+		slices.SortStableFunc(m.entries, func(a, b *kdbx.Entry) int {
+			return b.Modified().Compare(a.Modified())
+		})
+	}
 }
 
 // rebuildEntries fills the middle pane: the selected group's entries, or the
@@ -163,6 +227,8 @@ func (m *browseModel) rebuildEntries() {
 			m.entries = append(m.entries, entry)
 		}
 	}
+
+	m.sortEntries()
 
 	if m.entryIndex >= len(m.entries) {
 		m.entryIndex = max(len(m.entries)-1, 0)

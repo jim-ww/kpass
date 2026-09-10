@@ -122,6 +122,14 @@ func (m browseModel) handleKey(msg tea.KeyMsg) (browseModel, tea.Cmd) {
 		}
 		return m, nil
 
+	case key.Matches(msg, k.Sort):
+		m.order = m.order.next()
+		m.rebuildEntries()
+		if name := m.order.String(); name != "" {
+			return m, status(statusInfo, "sorted %s", name)
+		}
+		return m, status(statusInfo, "sorted as stored")
+
 	case key.Matches(msg, k.Reveal):
 		m.reveal = !m.reveal
 		if m.reveal {
