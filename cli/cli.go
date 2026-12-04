@@ -40,7 +40,8 @@ func init() {
 		addCmd, editCmd, generateCmd, rmCmd, mvCmd, cpCmd,
 		attachCmd, historyCmd, trashCmd,
 		initCmd, dbCmd,
-		helpCmd, clearClipboardCmd,
+		agentCmd, lockCmd, browserCmd,
+		helpCmd, clearClipboardCmd, proxyCmd,
 	}
 }
 
