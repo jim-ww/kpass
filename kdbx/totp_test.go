@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jim/kpgo/otp"
+	"github.com/jim/kpass/otp"
 )
 
 func TestSetAndReadTOTP(t *testing.T) {

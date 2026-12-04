@@ -17,7 +17,7 @@
     {
       packages = forAllSystems (pkgs: {
         default = pkgs.buildGoModule {
-          pname = "kpgo";
+          pname = "kpass";
           version = self.shortRev or self.dirtyShortRev or "dev";
           src = self;
 
@@ -31,16 +31,16 @@
           nativeCheckInputs = [ pkgs.keepassxc ];
 
           postInstall = ''
-            installShellCompletion --cmd kpgo \
-              --bash contrib/kpgo.bash \
-              --zsh contrib/_kpgo \
-              --fish contrib/kpgo.fish
+            installShellCompletion --cmd kpass \
+              --bash contrib/kpass.bash \
+              --zsh contrib/_kpass \
+              --fish contrib/kpass.fish
           '';
 
           meta = {
             description = "A small pass-like CLI for KeePass databases";
             license = pkgs.lib.licenses.gpl3Only;
-            mainProgram = "kpgo";
+            mainProgram = "kpass";
           };
         };
       });

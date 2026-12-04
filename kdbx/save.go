@@ -55,7 +55,7 @@ func (db *DB) Save(opts ...SaveOption) (err error) {
 		opt(&cfg)
 	}
 
-	// Held until the new file is in place, so that another kpgo cannot pass
+	// Held until the new file is in place, so that another kpass cannot pass
 	// the same check and write between this one checking and writing.
 	unlock, err := lockForWriting(db.path)
 	if err != nil {

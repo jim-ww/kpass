@@ -6,8 +6,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/jim/kpgo/genpass"
-	"github.com/jim/kpgo/kdbx"
+	"github.com/jim/kpass/genpass"
+	"github.com/jim/kpass/kdbx"
 )
 
 var addCmd = &command{
@@ -27,7 +27,7 @@ var addCmd = &command{
 			return err
 		}
 		if _, err := db.Entry(args[0]); err == nil {
-			return fmt.Errorf("%s already exists; use kpgo edit %s", args[0], args[0])
+			return fmt.Errorf("%s already exists; use kpass edit %s", args[0], args[0])
 		}
 
 		var f form

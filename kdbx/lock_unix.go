@@ -11,7 +11,7 @@ import (
 // lockForWriting takes an exclusive lock for the duration of a save.
 //
 // The check that a file has not changed since it was opened and the write that
-// follows it are two steps, and two kpgo processes could pass the first at the
+// follows it are two steps, and two kpass processes could pass the first at the
 // same moment. The lock closes that gap: whoever gets it writes, and the other
 // re-checks and finds the file changed.
 //

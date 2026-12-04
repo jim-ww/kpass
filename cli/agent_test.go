@@ -10,16 +10,16 @@ import (
 	"time"
 )
 
-// startAgent runs kpgo agent -b for the length of a test, the way a user
+// startAgent runs kpass agent -b for the length of a test, the way a user
 // would, and returns the environment that points commands at it.
 func startAgent(t *testing.T, db string) map[string]string {
 	t.Helper()
 	dir := t.TempDir()
 	env := map[string]string{
-		"KPGO_DATABASE":       db,
-		"KPGO_AGENT_SOCKET":   filepath.Join(dir, "agent.sock"),
-		"KPGO_BROWSER_SOCKET": filepath.Join(dir, "browser.sock"),
-		"KPGO_BACKUPS":        "0",
+		"KPASS_DATABASE":       db,
+		"KPASS_AGENT_SOCKET":   filepath.Join(dir, "agent.sock"),
+		"KPASS_BROWSER_SOCKET": filepath.Join(dir, "browser.sock"),
+		"KPASS_BACKUPS":        "0",
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -32,7 +32,7 @@ func startAgent(t *testing.T, db string) map[string]string {
 	t.Cleanup(func() { cancel(); <-done })
 
 	deadline := time.Now().Add(10 * time.Second)
-	for _, socket := range []string{env["KPGO_AGENT_SOCKET"], env["KPGO_BROWSER_SOCKET"]} {
+	for _, socket := range []string{env["KPASS_AGENT_SOCKET"], env["KPASS_BROWSER_SOCKET"]} {
 		for {
 			if _, err := os.Stat(socket); err == nil {
 				break
@@ -50,7 +50,7 @@ func TestAgent(t *testing.T) {
 	db := writable(t)
 	env := startAgent(t, db)
 	with := func(input string, args ...string) (string, error) {
-		out, _, err := kpgoEnv(t, env, input, args...)
+		out, _, err := kpassEnv(t, env, input, args...)
 		return out, err
 	}
 

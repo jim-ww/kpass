@@ -8,7 +8,7 @@ import (
 
 // A database file is not always something the user wrote: it may have been
 // copied off a stick, synced from somewhere, or corrupted in transit. None of
-// these should be able to make kpgo panic, so the parsers are fuzzed against
+// these should be able to make kpass panic, so the parsers are fuzzed against
 // whatever bytes turn up.
 
 func FuzzReadHeader(f *testing.F) {

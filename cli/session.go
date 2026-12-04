@@ -9,8 +9,8 @@ import (
 	"os/exec"
 	"strings"
 
-	"github.com/jim/kpgo/agent"
-	"github.com/jim/kpgo/kdbx"
+	"github.com/jim/kpass/agent"
+	"github.com/jim/kpass/kdbx"
 )
 
 // databasePath is the database this run works on, made absolute.
@@ -20,7 +20,7 @@ func (r *runner) databasePath() (string, error) {
 		configured = r.env("DATABASE")
 	}
 	if configured == "" {
-		return "", errors.New("no database; set KPGO_DATABASE or pass -d, or make one with: kpgo init <file>")
+		return "", errors.New("no database; set KPASS_DATABASE or pass -d, or make one with: kpass init <file>")
 	}
 	return absolutePath(configured)
 }

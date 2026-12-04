@@ -3,7 +3,7 @@ package kdbx
 import (
 	"fmt"
 
-	"github.com/jim/kpgo/otp"
+	"github.com/jim/kpass/otp"
 )
 
 // The fields KeePass clients keep one-time password settings in. KeePassXC

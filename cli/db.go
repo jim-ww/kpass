@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jim/kpgo/kdbx"
+	"github.com/jim/kpass/kdbx"
 )
 
 // format holds the flags that say how a database is encrypted, shared by init
@@ -130,9 +130,9 @@ var initCmd = &command{
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(r.io.Err, "Created %s (KDBX %s). Point kpgo at it with:\n    export KPGO_DATABASE=%s\n", db.Path(), db.Version(), db.Path())
+		fmt.Fprintf(r.io.Err, "Created %s (KDBX %s). Point kpass at it with:\n    export KPASS_DATABASE=%s\n", db.Path(), db.Version(), db.Path())
 		if creds.KeyFile != "" {
-			fmt.Fprintf(r.io.Err, "    export KPGO_KEYFILE=%s\n", creds.KeyFile)
+			fmt.Fprintf(r.io.Err, "    export KPASS_KEYFILE=%s\n", creds.KeyFile)
 		}
 		return nil
 	},
@@ -211,7 +211,7 @@ var dbCmd = &command{
 		}
 		fmt.Fprintf(r.io.Err, "Updated %s\n", db.Path())
 		if *keyFile != "" || *noKeyFile || *noPassword {
-			fmt.Fprintln(r.io.Err, "Remember to change KPGO_KEYFILE and KPGO_NO_PASSWORD to match.")
+			fmt.Fprintln(r.io.Err, "Remember to change KPASS_KEYFILE and KPASS_NO_PASSWORD to match.")
 		}
 		return nil
 	},

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jim/kpgo/kdbx"
+	"github.com/jim/kpass/kdbx"
 )
 
 // now is a variable so tests can fix the clock for one-time password codes.

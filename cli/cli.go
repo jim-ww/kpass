@@ -1,4 +1,4 @@
-// Package cli is kpgo's command line: a handful of commands in the manner of
+// Package cli is kpass's command line: a handful of commands in the manner of
 // pass, configured through the environment.
 package cli
 
@@ -67,16 +67,16 @@ type runner struct {
 	prompts *prompter
 }
 
-// Run executes kpgo with args, not including the program name.
+// Run executes kpass with args, not including the program name.
 //
 // With no command it lists the database; a first argument that is not a
 // command is the entry to show. getenv is os.Getenv outside tests.
 func Run(ctx context.Context, args []string, stdio IO, getenv func(string) string) error {
 	r := &runner{ctx: ctx, io: stdio, getenv: getenv}
 
-	global := flag.NewFlagSet("kpgo", flag.ContinueOnError)
+	global := flag.NewFlagSet("kpass", flag.ContinueOnError)
 	global.SetOutput(stdio.Err)
-	global.StringVar(&r.dbFlag, "d", "", "database to use instead of $KPGO_DATABASE")
+	global.StringVar(&r.dbFlag, "d", "", "database to use instead of $KPASS_DATABASE")
 	global.Usage = func() { r.usage(stdio.Err) }
 	if err := global.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -104,9 +104,9 @@ func Run(ctx context.Context, args []string, stdio IO, getenv func(string) strin
 }
 
 func (r *runner) usage(w io.Writer) {
-	fmt.Fprint(w, `usage: kpgo [-d database] [command] [options] [arguments]
+	fmt.Fprint(w, `usage: kpass [-d database] [command] [options] [arguments]
 
-With no command, kpgo lists the database. A first argument that is not a
+With no command, kpass lists the database. A first argument that is not a
 command is an entry to show. Options go before arguments.
 
 Commands:
@@ -122,21 +122,21 @@ Commands:
 			fmt.Fprintf(w, "  %-*s  %s\n", width, c.name, c.summary)
 		}
 	}
-	fmt.Fprint(w, "\nkpgo <command> -h shows a command's options.\n")
+	fmt.Fprint(w, "\nkpass <command> -h shows a command's options.\n")
 	fmt.Fprint(w, `
 Environment:
-  KPGO_DATABASE          the database file
-  KPGO_KEYFILE           key file protecting it
-  KPGO_NO_PASSWORD       set when the key file is the only credential
-  KPGO_CLIP_TIME         seconds before a copied value is cleared (45)
-  KPGO_GENERATED_LENGTH  length of generated passwords (24)
-  KPGO_BACKUPS           previous versions kept beside the database (10)
-  KPGO_BACKUP_DIR        where to keep them instead
-  KPGO_AGENT_SOCKET      the agent's socket, if not the default
-  KPGO_AGENT_TIMEOUT     how long the agent keeps keys when idle (15m)
-  KPGO_BROWSER_SOCKET    the browser integration's socket, if not the default
-  KPGO_BROWSER_APPROVE   command run to approve each browser request
-  EDITOR                 what edit opens
+  KPASS_DATABASE          the database file
+  KPASS_KEYFILE           key file protecting it
+  KPASS_NO_PASSWORD       set when the key file is the only credential
+  KPASS_CLIP_TIME         seconds before a copied value is cleared (45)
+  KPASS_GENERATED_LENGTH  length of generated passwords (24)
+  KPASS_BACKUPS           previous versions kept beside the database (10)
+  KPASS_BACKUP_DIR        where to keep them instead
+  KPASS_AGENT_SOCKET      the agent's socket, if not the default
+  KPASS_AGENT_TIMEOUT     how long the agent keeps keys when idle (15m)
+  KPASS_BROWSER_SOCKET    the browser integration's socket, if not the default
+  KPASS_BROWSER_APPROVE   command run to approve each browser request
+  EDITOR                  what edit opens
 `)
 }
 
@@ -147,7 +147,7 @@ func (r *runner) flags() *flag.FlagSet {
 	fs := flag.NewFlagSet(c.name, flag.ContinueOnError)
 	fs.SetOutput(r.io.Err)
 	fs.Usage = func() {
-		fmt.Fprintf(r.io.Err, "usage: kpgo %s %s\n", c.name, c.args)
+		fmt.Fprintf(r.io.Err, "usage: kpass %s %s\n", c.name, c.args)
 		if c.summary != "" {
 			fmt.Fprintf(r.io.Err, "\n%s.\n", c.summary)
 		}
@@ -190,7 +190,7 @@ func (r *runner) parse(fs *flag.FlagSet, args []string, min, max int) ([]string,
 
 // Settings, all from the environment.
 
-func (r *runner) env(name string) string { return r.getenv("KPGO_" + name) }
+func (r *runner) env(name string) string { return r.getenv("KPASS_" + name) }
 
 func (r *runner) envInt(name string, fallback int) (int, error) {
 	s := r.env(name)
@@ -199,7 +199,7 @@ func (r *runner) envInt(name string, fallback int) (int, error) {
 	}
 	n, err := strconv.Atoi(s)
 	if err != nil {
-		return 0, fmt.Errorf("KPGO_%s: %q is not a number", name, s)
+		return 0, fmt.Errorf("KPASS_%s: %q is not a number", name, s)
 	}
 	return n, nil
 }
@@ -215,7 +215,7 @@ func (r *runner) envDuration(name string, fallback time.Duration) (time.Duration
 	}
 	d, err := time.ParseDuration(s)
 	if err != nil {
-		return 0, fmt.Errorf("KPGO_%s: %q is not a duration", name, s)
+		return 0, fmt.Errorf("KPASS_%s: %q is not a duration", name, s)
 	}
 	return d, nil
 }

@@ -1,4 +1,4 @@
-# kpgo
+# kpass
 
 A small [pass](https://www.passwordstore.org/)-like CLI for KeePass (`.kdbx`)
 databases. Files stay compatible with KeePassXC.
@@ -6,19 +6,19 @@ databases. Files stay compatible with KeePassXC.
 ## Usage
 
 ```sh
-kpgo init -time 1s ~/passwords.kdbx
-export KPGO_DATABASE=~/passwords.kdbx
+kpass init -time 1s ~/passwords.kdbx
+export KPASS_DATABASE=~/passwords.kdbx
 
-kpgo generate Work/Example       # new entry, generated password
-kpgo edit Work/Example           # edit in $EDITOR
-kpgo                             # list
-kpgo Work/Example                # show
-kpgo show -c Work/Example        # copy password, cleared after 45s
-kpgo show -c Work/Example otp    # copy one-time code
-kpgo find example
+kpass generate Work/Example       # new entry, generated password
+kpass edit Work/Example           # edit in $EDITOR
+kpass                             # list
+kpass Work/Example                # show
+kpass show -c Work/Example        # copy password, cleared after 45s
+kpass show -c Work/Example otp    # copy one-time code
+kpass find example
 ```
 
-`kpgo help` lists commands; `kpgo <command> -h` shows options, which go before
+`kpass help` lists commands; `kpass <command> -h` shows options, which go before
 arguments.
 
 ## Entry format
@@ -48,26 +48,26 @@ empty file to cancel.
 
 | | |
 |---|---|
-| `KPGO_DATABASE` | database file (`-d` overrides) |
-| `KPGO_KEYFILE` | key file |
-| `KPGO_NO_PASSWORD` | key file only, no passphrase |
-| `KPGO_CLIP_TIME` | clipboard clear delay (45s) |
-| `KPGO_GENERATED_LENGTH` | generated password length (24) |
-| `KPGO_BACKUPS`, `KPGO_BACKUP_DIR` | backups kept (10), and where |
-| `KPGO_AGENT_TIMEOUT` | agent idle timeout (15m) |
-| `KPGO_AGENT_SOCKET`, `KPGO_BROWSER_SOCKET` | socket paths |
-| `KPGO_BROWSER_APPROVE` | command approving browser requests |
+| `KPASS_DATABASE` | database file (`-d` overrides) |
+| `KPASS_KEYFILE` | key file |
+| `KPASS_NO_PASSWORD` | key file only, no passphrase |
+| `KPASS_CLIP_TIME` | clipboard clear delay (45s) |
+| `KPASS_GENERATED_LENGTH` | generated password length (24) |
+| `KPASS_BACKUPS`, `KPASS_BACKUP_DIR` | backups kept (10), and where |
+| `KPASS_AGENT_TIMEOUT` | agent idle timeout (15m) |
+| `KPASS_AGENT_SOCKET`, `KPASS_BROWSER_SOCKET` | socket paths |
+| `KPASS_BROWSER_APPROVE` | command approving browser requests |
 
 ## Agent
 
-`kpgo agent` keeps the database unlocked so the passphrase is typed once.
-`kpgo lock` forgets the keys.
+`kpass agent` keeps the database unlocked so the passphrase is typed once.
+`kpass lock` forgets the keys.
 
 ## Browser
 
 ```sh
-kpgo browser install
-kpgo agent -b
+kpass browser install
+kpass agent -b
 ```
 
 Then press Connect in keepassxc-browser. Uses KeePassXC's socket, so the two

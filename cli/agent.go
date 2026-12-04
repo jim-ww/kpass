@@ -12,9 +12,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jim/kpgo/agent"
-	"github.com/jim/kpgo/browser"
-	"github.com/jim/kpgo/kdbx"
+	"github.com/jim/kpass/agent"
+	"github.com/jim/kpass/browser"
+	"github.com/jim/kpass/kdbx"
 )
 
 var agentCmd = &command{
@@ -82,7 +82,7 @@ var agentCmd = &command{
 		cancel()
 		wg.Wait()
 		if errors.Is(err, agent.ErrAlreadyRunning) {
-			return fmt.Errorf("%w; see kpgo agent status", err)
+			return fmt.Errorf("%w; see kpass agent status", err)
 		}
 		return err
 	},
@@ -215,7 +215,7 @@ func (r *runner) installBrowsers(home string, targets []browser.Browser, onlyPre
 	if err != nil {
 		return err
 	}
-	launcher, err := browser.WriteLauncher(filepath.Join(dir, "kpgo"), self)
+	launcher, err := browser.WriteLauncher(filepath.Join(dir, "kpass"), self)
 	if err != nil {
 		return err
 	}
@@ -226,7 +226,7 @@ func (r *runner) installBrowsers(home string, targets []browser.Browser, onlyPre
 		}
 		fmt.Fprintf(r.io.Err, "%s: %s\n", b.Key, path)
 	}
-	fmt.Fprintln(r.io.Err, "Now run kpgo agent -b and press Connect in the extension.")
+	fmt.Fprintln(r.io.Err, "Now run kpass agent -b and press Connect in the extension.")
 	return nil
 }
 
@@ -315,7 +315,7 @@ func (v *agentVault) Lock() error {
 	return nil
 }
 
-// commandApprover runs KPGO_BROWSER_APPROVE for each request, with the
+// commandApprover runs KPASS_BROWSER_APPROVE for each request, with the
 // details in its environment; exiting zero approves.
 type commandApprover struct {
 	command string
@@ -329,7 +329,7 @@ func (a commandApprover) ask(kind, id, url string) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	c := exec.CommandContext(ctx, "sh", "-c", a.command)
-	c.Env = append(os.Environ(), "KPGO_REQUEST="+kind, "KPGO_BROWSER="+id, "KPGO_URL="+url)
+	c.Env = append(os.Environ(), "KPASS_REQUEST="+kind, "KPASS_BROWSER="+id, "KPASS_URL="+url)
 	c.Stdout, c.Stderr = os.Stderr, os.Stderr
 	if err := c.Run(); err != nil {
 		a.logger.Info("browser request denied", "request", kind, "browser", id, "url", url, "err", err)

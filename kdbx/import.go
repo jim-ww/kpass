@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/jim/kpgo/otp"
+	"github.com/jim/kpass/otp"
 )
 
 // ImportResult reports what an import did.

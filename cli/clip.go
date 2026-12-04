@@ -8,11 +8,11 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/jim/kpgo/clipboard"
+	"github.com/jim/kpass/clipboard"
 )
 
 // copy puts a value on the clipboard and arranges for it to be cleared after
-// KPGO_CLIP_TIME. It returns at once, as pass does: the clearing is left to a
+// KPASS_CLIP_TIME. It returns at once, as pass does: the clearing is left to a
 // copy of this program running on its own.
 func (r *runner) copy(value, description string) error {
 	wait, err := r.envDuration("CLIP_TIME", 45*time.Second)
@@ -48,7 +48,7 @@ var clearClipboardCmd = &command{
 	args: "<seconds>",
 	run: func(r *runner, args []string) error {
 		if len(args) != 1 {
-			return fmt.Errorf("usage: kpgo %s <seconds>", clearClipboardName)
+			return fmt.Errorf("usage: kpass %s <seconds>", clearClipboardName)
 		}
 		seconds, err := strconv.Atoi(args[0])
 		if err != nil {

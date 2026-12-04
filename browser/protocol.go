@@ -58,7 +58,7 @@ type envelope struct {
 	Error     string `json:"error,omitempty"`
 	ErrorCode string `json:"errorCode,omitempty"`
 
-	// TriggerUnlock asks for the database to be unlocked; kpgo cannot prompt
+	// TriggerUnlock asks for the database to be unlocked; kpass cannot prompt
 	// on the extension's behalf, so it is read but not acted on.
 	TriggerUnlock string `json:"triggerUnlock,omitempty"`
 }

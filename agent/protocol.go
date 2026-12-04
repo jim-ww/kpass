@@ -93,7 +93,7 @@ func runtimeDir() (string, error) {
 		base = cache
 	}
 
-	dir := filepath.Join(base, "kpgo")
+	dir := filepath.Join(base, "kpass")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", fmt.Errorf("creating %s: %w", dir, err)
 	}

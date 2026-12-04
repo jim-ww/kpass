@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/jim/kpgo/kdbx"
+	"github.com/jim/kpass/kdbx"
 )
 
 var editCmd = &command{
@@ -199,7 +199,7 @@ func editHeader(path string, attachments []string) string {
 	b.WriteString("# The first line is the password, then key: value fields, then a blank line\n")
 	b.WriteString("# and the notes. Save an empty file to cancel.\n")
 	if len(attachments) > 0 {
-		fmt.Fprintf(&b, "# Attachments (change them with kpgo attach): %s\n", strings.Join(attachments, ", "))
+		fmt.Fprintf(&b, "# Attachments (change them with kpass attach): %s\n", strings.Join(attachments, ", "))
 	}
 	return b.String()
 }
@@ -230,7 +230,7 @@ func (r *runner) scratchDir() (string, error) {
 	if base == "" {
 		fmt.Fprintln(r.io.Err, "warning: no in-memory directory; the entry is written to the temporary directory while you edit it")
 	}
-	return os.MkdirTemp(base, "kpgo-")
+	return os.MkdirTemp(base, "kpass-")
 }
 
 // wipe overwrites a file before it is removed, as far as that helps on the

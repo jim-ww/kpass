@@ -6,7 +6,7 @@ import (
 	"io"
 	"strings"
 
-	"github.com/jim/kpgo/kdbx"
+	"github.com/jim/kpass/kdbx"
 )
 
 var lsCmd = &command{
@@ -187,7 +187,7 @@ func findGroup(db *kdbx.DB, path string) (*kdbx.Group, error) {
 	group, err := db.Group(strings.TrimSuffix(path, "/"))
 	if err != nil && errors.Is(err, kdbx.ErrNotFound) {
 		if _, entryErr := db.Entry(path); entryErr == nil {
-			return nil, fmt.Errorf("%q is an entry; use kpgo show %s", path, path)
+			return nil, fmt.Errorf("%q is an entry; use kpass show %s", path, path)
 		}
 	}
 	return group, err

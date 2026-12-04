@@ -35,7 +35,7 @@ func (c *Credentials) Wipe() {
 }
 
 // fileState identifies the exact bytes a database was opened from, so that a
-// concurrent modification by KeePassXC or another kpgo process is noticed
+// concurrent modification by KeePassXC or another kpass process is noticed
 // before it can be overwritten.
 type fileState struct {
 	size int64

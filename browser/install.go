@@ -144,7 +144,7 @@ func (b Browser) Install(home, launcher string) (string, error) {
 
 	m := manifest{
 		Name:        HostName,
-		Description: "KeePassXC browser integration, served by kpgo",
+		Description: "KeePassXC browser integration, served by kpass",
 		Path:        launcher,
 		Type:        "stdio",
 	}
@@ -188,7 +188,7 @@ func (b Browser) Uninstall(home string) (string, bool, error) {
 // WriteLauncher writes the small script a browser starts, which runs the proxy.
 //
 // A manifest can only name an executable, with no arguments, so something has
-// to stand between the browser and "kpgo proxy". A script keeps that visible
+// to stand between the browser and "kpass proxy". A script keeps that visible
 // and needs no symbolic links or privileges.
 func WriteLauncher(dir, executable string) (string, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -206,7 +206,7 @@ func WriteLauncher(dir, executable string) (string, error) {
 
 func launcherFor(executable string) (name, content string) {
 	if runtime.GOOS == "windows" {
-		return "kpgo-proxy.bat", fmt.Sprintf("@echo off\r\n\"%s\" proxy %%*\r\n", executable)
+		return "kpass-proxy.bat", fmt.Sprintf("@echo off\r\n\"%s\" proxy %%*\r\n", executable)
 	}
-	return "kpgo-proxy", fmt.Sprintf("#!/bin/sh\n# Started by the browser to reach the kpgo agent.\nexec %q proxy \"$@\"\n", executable)
+	return "kpass-proxy", fmt.Sprintf("#!/bin/sh\n# Started by the browser to reach the kpass agent.\nexec %q proxy \"$@\"\n", executable)
 }

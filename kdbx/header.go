@@ -28,7 +28,7 @@ var cipherIDs = map[Cipher][]byte{
 	CipherChaCha20: {0xD6, 0x03, 0x8A, 0x2B, 0x8B, 0x6F, 0x4C, 0xB5, 0xA5, 0x24, 0x33, 0x9A, 0x31, 0xDB, 0xB5, 0x9A},
 }
 
-// twofishID is the cipher KeePassXC still offers but kpgo does not implement.
+// twofishID is the cipher KeePassXC still offers but kpass does not implement.
 // It is recognised only to say so.
 var twofishID = []byte{0xAD, 0x68, 0xF2, 0x9F, 0x57, 0x6F, 0x4B, 0xB9, 0xA3, 0x6A, 0xD4, 0x7A, 0xF9, 0x65, 0x34, 0x6C}
 
@@ -221,7 +221,7 @@ func (h *header) setField(id byte, value []byte) error {
 
 func (h *header) validate() error {
 	if bytes.Equal(h.cipherID, twofishID) {
-		return errors.New("the database is encrypted with Twofish, which kpgo does not support; switch it to AES-256 or ChaCha20 in KeePassXC's database settings")
+		return errors.New("the database is encrypted with Twofish, which kpass does not support; switch it to AES-256 or ChaCha20 in KeePassXC's database settings")
 	}
 	if _, ok := cipherByID(h.cipherID); !ok {
 		return fmt.Errorf("unsupported cipher %x", h.cipherID)

@@ -36,7 +36,7 @@ func RunProxy(ctx context.Context, socket string, in io.Reader, out io.Writer) e
 
 	conn, err := net.DialTimeout("unix", socket, 5*time.Second)
 	if err != nil {
-		return fmt.Errorf("connecting to %s: is kpgo agent running with browser integration enabled? %w", socket, err)
+		return fmt.Errorf("connecting to %s: is kpass agent running with browser integration enabled? %w", socket, err)
 	}
 	defer conn.Close()
 

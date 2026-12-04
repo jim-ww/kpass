@@ -10,7 +10,7 @@ import (
 )
 
 // node is an XML element. The database is held as a tree of them rather than
-// as Go structs, so that whatever kpgo does not know about (another client's
+// as Go structs, so that whatever kpass does not know about (another client's
 // settings, a newer format's elements) is carried through a save untouched
 // instead of being dropped by a struct that has no field for it.
 //

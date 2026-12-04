@@ -1,4 +1,4 @@
-// Command kpgo is a KeePass database client.
+// Command kpass is a KeePass database client.
 package main
 
 import (
@@ -8,7 +8,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/jim/kpgo/cli"
+	"github.com/jim/kpass/cli"
 )
 
 func main() {
@@ -17,7 +17,7 @@ func main() {
 
 	stdio := cli.IO{In: os.Stdin, Out: os.Stdout, Err: os.Stderr}
 	if err := cli.Run(ctx, os.Args[1:], stdio, os.Getenv); err != nil {
-		fmt.Fprintln(os.Stderr, "kpgo:", err)
+		fmt.Fprintln(os.Stderr, "kpass:", err)
 		os.Exit(1)
 	}
 }

@@ -14,7 +14,7 @@ func initDB(t *testing.T, extra ...string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "new.kdbx")
 	args := append(append(append([]string{"init"}, fast...), extra...), path)
-	if _, errOut, err := kpgoEnv(t, map[string]string{}, "pw\n", args...); err != nil {
+	if _, errOut, err := kpassEnv(t, map[string]string{}, "pw\n", args...); err != nil {
 		t.Fatalf("init = %v\n%s", err, errOut)
 	}
 	return path
@@ -22,7 +22,7 @@ func initDB(t *testing.T, extra ...string) string {
 
 func run(t *testing.T, db, input string, args ...string) string {
 	t.Helper()
-	out, errOut, err := kpgoEnv(t, map[string]string{"KPGO_DATABASE": db, "KPGO_BACKUPS": "0"}, input, args...)
+	out, errOut, err := kpassEnv(t, map[string]string{"KPASS_DATABASE": db, "KPASS_BACKUPS": "0"}, input, args...)
 	if err != nil {
 		t.Fatalf("%v = %v\n%s", args, err, errOut)
 	}
@@ -42,14 +42,14 @@ func TestInit(t *testing.T) {
 		}
 	}
 
-	if _, _, err := kpgoEnv(t, map[string]string{}, "pw\n", append(append([]string{"init"}, fast...), db)...); err == nil {
+	if _, _, err := kpassEnv(t, map[string]string{}, "pw\n", append(append([]string{"init"}, fast...), db)...); err == nil {
 		t.Error("init overwrote an existing database")
 	}
 }
 
 func TestInitKDBX31AndUpgrade(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "old.kdbx")
-	if _, errOut, err := kpgoEnv(t, map[string]string{}, "pw\n", "init", "-version", "3.1", "-kdf", "aes", "-iterations", "1000", path); err != nil {
+	if _, errOut, err := kpassEnv(t, map[string]string{}, "pw\n", "init", "-version", "3.1", "-kdf", "aes", "-iterations", "1000", path); err != nil {
 		t.Fatalf("init = %v\n%s", err, errOut)
 	}
 	run(t, path, "pw\nsecret\n", "add", "Example")
@@ -69,7 +69,7 @@ func TestInitKDBX31AndUpgrade(t *testing.T) {
 func TestDBPasswd(t *testing.T) {
 	db := initDB(t)
 	run(t, db, "pw\nnew\n", "db", "-passwd")
-	if _, _, err := kpgoEnv(t, map[string]string{"KPGO_DATABASE": db}, "pw\n", "ls"); err == nil {
+	if _, _, err := kpassEnv(t, map[string]string{"KPASS_DATABASE": db}, "pw\n", "ls"); err == nil {
 		t.Error("the old passphrase still opens the database")
 	}
 	run(t, db, "new\n", "ls")
@@ -79,20 +79,20 @@ func TestKeyFile(t *testing.T) {
 	keyFile := filepath.Join(t.TempDir(), "db.keyx")
 	db := initDB(t, "-keyfile", keyFile)
 
-	env := map[string]string{"KPGO_DATABASE": db, "KPGO_KEYFILE": keyFile}
-	if _, _, err := kpgoEnv(t, env, "pw\n", "ls"); err != nil {
+	env := map[string]string{"KPASS_DATABASE": db, "KPASS_KEYFILE": keyFile}
+	if _, _, err := kpassEnv(t, env, "pw\n", "ls"); err != nil {
 		t.Fatalf("passphrase and key file = %v", err)
 	}
-	if _, _, err := kpgoEnv(t, map[string]string{"KPGO_DATABASE": db}, "pw\n", "ls"); err == nil {
+	if _, _, err := kpassEnv(t, map[string]string{"KPASS_DATABASE": db}, "pw\n", "ls"); err == nil {
 		t.Error("the passphrase alone opened a database that needs a key file")
 	}
 
 	// Down to the key file alone.
-	if _, errOut, err := kpgoEnv(t, env, "pw\n", "db", "-no-password"); err != nil {
+	if _, errOut, err := kpassEnv(t, env, "pw\n", "db", "-no-password"); err != nil {
 		t.Fatalf("db -no-password = %v\n%s", err, errOut)
 	}
-	env["KPGO_NO_PASSWORD"] = "1"
-	if _, _, err := kpgoEnv(t, env, "", "ls"); err != nil {
+	env["KPASS_NO_PASSWORD"] = "1"
+	if _, _, err := kpassEnv(t, env, "", "ls"); err != nil {
 		t.Errorf("key file alone = %v", err)
 	}
 }

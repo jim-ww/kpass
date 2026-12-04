@@ -31,7 +31,7 @@ func TestExportImport(t *testing.T) {
 		t.Errorf("imported password = %q\n%s", got, run(t, db, "pw\n", "ls", "-f"))
 	}
 	// Importing again skips what is there.
-	_, errOut, err := kpgoEnv(t, map[string]string{"KPGO_DATABASE": db}, "pw\n", "import", "-g", "Imported", file)
+	_, errOut, err := kpassEnv(t, map[string]string{"KPASS_DATABASE": db}, "pw\n", "import", "-g", "Imported", file)
 	if err != nil || !strings.Contains(errOut, "skipped") {
 		t.Errorf("second import = %v, %q", err, errOut)
 	}
@@ -47,7 +47,7 @@ func TestMerge(t *testing.T) {
 		t.Errorf("merged password = %q", got)
 	}
 	// The other copy's passphrase is asked for when it is not the same.
-	_, errOut, err := kpgoEnv(t, map[string]string{"KPGO_DATABASE": ours, "KPGO_BACKUPS": "0"}, fixturePass+"\n"+fixturePass+"\n", "merge", theirs)
+	_, errOut, err := kpassEnv(t, map[string]string{"KPASS_DATABASE": ours, "KPASS_BACKUPS": "0"}, fixturePass+"\n"+fixturePass+"\n", "merge", theirs)
 	if err != nil || !strings.Contains(errOut, "up to date") {
 		t.Errorf("second merge = %v, %q", err, errOut)
 	}

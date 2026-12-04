@@ -17,11 +17,11 @@ import (
 	"strconv"
 	"sync"
 
-	"github.com/jim/kpgo/kdbx"
+	"github.com/jim/kpass/kdbx"
 )
 
 // SocketName is the name the extension's relay looks for. It is KeePassXC's,
-// because the extension has it compiled in; running kpgo's browser server and
+// because the extension has it compiled in; running kpass's browser server and
 // KeePassXC at the same time is therefore not possible, and does not need to be.
 const SocketName = "org.keepassxc.KeePassXC.BrowserServer"
 
@@ -172,7 +172,7 @@ func removeStaleSocket(path string) error {
 
 	if conn, err := net.Dial("unix", path); err == nil {
 		conn.Close()
-		return fmt.Errorf("%s is already in use; KeePassXC or another kpgo may be running", path)
+		return fmt.Errorf("%s is already in use; KeePassXC or another kpass may be running", path)
 	}
 	if err := os.Remove(path); err != nil {
 		return fmt.Errorf("removing the stale socket %s: %w", path, err)

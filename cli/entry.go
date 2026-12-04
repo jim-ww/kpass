@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jim/kpgo/kdbx"
-	"github.com/jim/kpgo/otp"
+	"github.com/jim/kpass/kdbx"
+	"github.com/jim/kpass/otp"
 )
 
 // timeLayout is how expiry times are written in a form.

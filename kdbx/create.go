@@ -6,9 +6,9 @@ import (
 	"slices"
 )
 
-// Generator is the name kpgo records in databases it writes, the way KeePassXC
+// Generator is the name kpass records in databases it writes, the way KeePassXC
 // records its own.
-const Generator = "kpgo"
+const Generator = "kpass"
 
 // DefaultRootGroupName is what the top level group is called in a new database.
 const DefaultRootGroupName = "Root"

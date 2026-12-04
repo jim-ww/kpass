@@ -14,9 +14,9 @@ func write(t *testing.T, db string, env map[string]string, input string, args ..
 	if env == nil {
 		env = map[string]string{}
 	}
-	env["KPGO_DATABASE"] = db
-	env["KPGO_BACKUPS"] = "0"
-	out, errOut, err := kpgoEnv(t, env, fixturePass+"\n"+input, args...)
+	env["KPASS_DATABASE"] = db
+	env["KPASS_BACKUPS"] = "0"
+	out, errOut, err := kpassEnv(t, env, fixturePass+"\n"+input, args...)
 	if err != nil {
 		t.Logf("stderr: %s", errOut)
 	}
@@ -102,7 +102,7 @@ func TestEdit(t *testing.T) {
 func TestEditUnchanged(t *testing.T) {
 	db := writable(t)
 	before, _ := os.ReadFile(db)
-	_, errOut, err := kpgoEnv(t, map[string]string{"KPGO_DATABASE": db, "EDITOR": "true", "XDG_RUNTIME_DIR": t.TempDir()},
+	_, errOut, err := kpassEnv(t, map[string]string{"KPASS_DATABASE": db, "EDITOR": "true", "XDG_RUNTIME_DIR": t.TempDir()},
 		fixturePass+"\n", "edit", "Work/Example")
 	if err != nil || !strings.Contains(errOut, "No changes") {
 		t.Fatalf("edit = %v, %q", err, errOut)

@@ -8,20 +8,17 @@ before:
     - go build ./...
 
 builds:
-  - id: kpgo
+  - id: kpass
     main: .
-    binary: kpgo
+    binary: kpass
     # No cgo anywhere in this project, so every target cross-compiles from any
     # host without a toolchain per platform.
     env:
       - CGO_ENABLED=0
-    goos: [linux, darwin, windows]
+    goos: [linux, darwin, windows, freebsd, openbsd, netbsd]
     goarch: [amd64, arm64]
     ldflags:
       - -s -w
-      - -X github.com/jim/kpgo/cmd.version={{.Version}}
-      - -X github.com/jim/kpgo/cmd.commit={{.Commit}}
-      - -X github.com/jim/kpgo/cmd.date={{.CommitDate}}
     mod_timestamp: "{{ .CommitTimestamp }}"
 
 archives:

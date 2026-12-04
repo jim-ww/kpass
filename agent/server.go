@@ -42,7 +42,7 @@ type entry struct {
 }
 
 // ErrAlreadyRunning is returned when another agent already holds the socket.
-var ErrAlreadyRunning = errors.New("another kpgo agent is already running")
+var ErrAlreadyRunning = errors.New("another kpass agent is already running")
 
 // Run listens until the context is cancelled, the timeout expires with nothing
 // held, or a client asks it to stop.

@@ -73,7 +73,7 @@ func TestOpenWrongPassword(t *testing.T) {
 
 // TestRoundTripKeepsEverything is the guard against the failure this program
 // most needs to avoid: writing back a KeePassXC database and losing the parts
-// of it kpgo does not know about. The fixture holds custom data, history,
+// of it kpass does not know about. The fixture holds custom data, history,
 // attachments and a recycle bin; after a save every element of it must still
 // be there, and so must one no KeePass client has heard of.
 func TestRoundTripKeepsEverything(t *testing.T) {

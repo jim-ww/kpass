@@ -1,5 +1,5 @@
 // Package browser speaks the protocol the KeePassXC browser extension uses, so
-// that keepassxc-browser can fill passwords from a database kpgo holds open.
+// that keepassxc-browser can fill passwords from a database kpass holds open.
 //
 // The extension talks to a native messaging host, which relays to a unix socket
 // in the user's runtime directory. Everything after the first handshake is

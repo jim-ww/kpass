@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jim/kpgo/otp"
+	"github.com/jim/kpass/otp"
 )
 
 func exportOf(t *testing.T, db *DB, format Format) string {

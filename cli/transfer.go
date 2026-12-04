@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/jim/kpgo/kdbx"
+	"github.com/jim/kpass/kdbx"
 )
 
 func parseFormat(name string) (kdbx.Format, error) {

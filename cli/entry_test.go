@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jim/kpgo/kdbx"
+	"github.com/jim/kpass/kdbx"
 )
 
 // newEntry makes a database with one entry in it, cheap to unlock.

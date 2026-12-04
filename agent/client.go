@@ -25,7 +25,7 @@ type Client struct {
 }
 
 // ErrNotRunning is returned when no agent is listening.
-var ErrNotRunning = errors.New("no kpgo agent is running")
+var ErrNotRunning = errors.New("no kpass agent is running")
 
 // Dial connects to the agent. Socket may be empty for the default location.
 func Dial(socket string) (*Client, error) {

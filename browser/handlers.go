@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/jim/kpgo/genpass"
-	"github.com/jim/kpgo/kdbx"
+	"github.com/jim/kpass/genpass"
+	"github.com/jim/kpass/kdbx"
 )
 
 // associationPrefix is where a browser profile's key is kept in the database's
@@ -38,7 +38,7 @@ func (sess *session) dispatch(req request) (response, int) {
 	case ActionCreateNewGroup:
 		return sess.createGroup(req)
 	case ActionRequestAutotype:
-		// kpgo does not type into windows; the extension fills forms itself.
+		// kpass does not type into windows; the extension fills forms itself.
 		return response{}, ErrorActionCancelledOrDenie
 	default:
 		return response{}, ErrorIncorrectAction
@@ -110,7 +110,7 @@ func (sess *session) associate(req request) (response, int) {
 // associationName picks a name for a new association that does not collide with
 // one already recorded.
 func associationName(db *kdbx.DB, clientID string) string {
-	base := "kpgo"
+	base := "kpass"
 	if clientID != "" {
 		base = "browser"
 	}

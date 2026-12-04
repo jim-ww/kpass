@@ -1,4 +1,4 @@
-module github.com/jim/kpgo
+module github.com/jim/kpass
 
 go 1.26.7
 

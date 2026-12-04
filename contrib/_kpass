@@ -1,5 +1,5 @@
-#compdef kpgo
-# zsh completion for kpgo. Put it in a directory on $fpath as "_kpgo".
+#compdef kpass
+# zsh completion for kpass. Put it in a directory on $fpath as "_kpass".
 #
 # Entry names come from the running agent: with nothing unlocked, only
 # commands are completed, and nothing ever asks for a passphrase.
@@ -15,25 +15,25 @@ commands=(
 	'import:read an export' 'merge:merge another copy' 'help:usage'
 )
 
-_kpgo_list() {
+_kpass_list() {
 	local -a items
-	items=(${(f)"$(kpgo ls $1 </dev/null 2>/dev/null)"})
+	items=(${(f)"$(kpass ls $1 </dev/null 2>/dev/null)"})
 	compadd -Q -- ${(q)items}
 }
 
 if (( CURRENT == 2 )); then
 	_describe -t commands 'command' commands
-	_kpgo_list -f
+	_kpass_list -f
 	return
 fi
 
 case $words[2] in
-	ls) _kpgo_list -d ;;
-	mv) _kpgo_list -f; _kpgo_list -d ;;
+	ls) _kpass_list -d ;;
+	mv) _kpass_list -f; _kpass_list -d ;;
 	init|import|merge) _files ;;
-	attach) if (( CURRENT == 3 )); then _kpgo_list -f; else _files; fi ;;
+	attach) if (( CURRENT == 3 )); then _kpass_list -f; else _files; fi ;;
 	agent) compadd status stop ;;
 	browser) compadd install uninstall status ;;
 	db|lock|help|export|trash|find) ;;
-	*) _kpgo_list -f ;;
+	*) _kpass_list -f ;;
 esac

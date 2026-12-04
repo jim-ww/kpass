@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jim/kpgo/kdbx"
+	"github.com/jim/kpass/kdbx"
 )
 
 // testVault is a database the tests can lock and unlock at will.

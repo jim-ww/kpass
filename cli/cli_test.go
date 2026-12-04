@@ -13,18 +13,18 @@ const (
 	fixturePass = "hunter2"
 )
 
-// kpgo runs the command line against db with input on standard input, in an
+// kpass runs the command line against db with input on standard input, in an
 // environment of its own: no agent, no settings from the machine running the
 // tests.
-func kpgo(t *testing.T, db, input string, args ...string) (stdout, stderr string, err error) {
+func kpass(t *testing.T, db, input string, args ...string) (stdout, stderr string, err error) {
 	t.Helper()
-	return kpgoEnv(t, map[string]string{"KPGO_DATABASE": db}, input, args...)
+	return kpassEnv(t, map[string]string{"KPASS_DATABASE": db}, input, args...)
 }
 
-func kpgoEnv(t *testing.T, env map[string]string, input string, args ...string) (stdout, stderr string, err error) {
+func kpassEnv(t *testing.T, env map[string]string, input string, args ...string) (stdout, stderr string, err error) {
 	t.Helper()
-	if _, ok := env["KPGO_AGENT_SOCKET"]; !ok {
-		env["KPGO_AGENT_SOCKET"] = filepath.Join(t.TempDir(), "no-agent.sock")
+	if _, ok := env["KPASS_AGENT_SOCKET"]; !ok {
+		env["KPASS_AGENT_SOCKET"] = filepath.Join(t.TempDir(), "no-agent.sock")
 	}
 	var out, errOut bytes.Buffer
 	err = Run(t.Context(), args, IO{In: strings.NewReader(input), Out: &out, Err: &errOut},
@@ -35,9 +35,9 @@ func kpgoEnv(t *testing.T, env map[string]string, input string, args ...string) 
 // read runs a command that only reads the fixture.
 func read(t *testing.T, args ...string) string {
 	t.Helper()
-	out, errOut, err := kpgo(t, fixture, fixturePass+"\n", args...)
+	out, errOut, err := kpass(t, fixture, fixturePass+"\n", args...)
 	if err != nil {
-		t.Fatalf("kpgo %s = %v\n%s", strings.Join(args, " "), err, errOut)
+		t.Fatalf("kpass %s = %v\n%s", strings.Join(args, " "), err, errOut)
 	}
 	return out
 }
@@ -59,7 +59,7 @@ func writable(t *testing.T) string {
 func TestLs(t *testing.T) {
 	want := "Work/\n  Servers/\n    host1\n  Example\n"
 	if got := read(t); got != want {
-		t.Errorf("kpgo = %q, want %q", got, want)
+		t.Errorf("kpass = %q, want %q", got, want)
 	}
 	if got := read(t, "ls", "Work/Servers"); got != "host1\n" {
 		t.Errorf("ls Work/Servers = %q", got)
@@ -88,7 +88,7 @@ func TestShow(t *testing.T) {
 
 	// The command can be left out, as with pass.
 	if bare := read(t, "Work/Example"); bare != got {
-		t.Errorf("kpgo <entry> differs from kpgo show <entry>:\n%s", bare)
+		t.Errorf("kpass <entry> differs from kpass show <entry>:\n%s", bare)
 	}
 	// A group lists what is in it.
 	if got := read(t, "show", "Work"); !strings.Contains(got, "Example") {
@@ -111,13 +111,13 @@ func TestShowField(t *testing.T) {
 		}
 	}
 
-	if _, _, err := kpgo(t, fixture, fixturePass+"\n", "show", "Work/Example", "nope"); err == nil {
+	if _, _, err := kpass(t, fixture, fixturePass+"\n", "show", "Work/Example", "nope"); err == nil {
 		t.Error("show of a missing field succeeded")
 	}
 }
 
 func TestShowSuggests(t *testing.T) {
-	_, _, err := kpgo(t, fixture, fixturePass+"\n", "show", "Work/Exampel")
+	_, _, err := kpass(t, fixture, fixturePass+"\n", "show", "Work/Exampel")
 	if err == nil || !strings.Contains(err.Error(), "Work/Example") {
 		t.Errorf("err = %v, want a suggestion", err)
 	}
@@ -130,40 +130,40 @@ func TestFind(t *testing.T) {
 	if got := read(t, "find", "EDITED"); got != "Work/Example\n" {
 		t.Errorf("find in notes, any case = %q", got)
 	}
-	if _, _, err := kpgo(t, fixture, fixturePass+"\n", "find", "s3cret"); err == nil {
+	if _, _, err := kpass(t, fixture, fixturePass+"\n", "find", "s3cret"); err == nil {
 		t.Error("find matched a password")
 	}
-	if _, _, err := kpgo(t, fixture, fixturePass+"\n", "find", "Trash-me"); err == nil {
+	if _, _, err := kpass(t, fixture, fixturePass+"\n", "find", "Trash-me"); err == nil {
 		t.Error("find looked in the recycle bin")
 	}
 }
 
 func TestUsage(t *testing.T) {
-	if _, errOut, err := kpgo(t, fixture, "", "show", "-h"); err != nil || !strings.Contains(errOut, "usage: kpgo show") {
+	if _, errOut, err := kpass(t, fixture, "", "show", "-h"); err != nil || !strings.Contains(errOut, "usage: kpass show") {
 		t.Errorf("show -h = %v, %q", err, errOut)
 	}
-	out, _, err := kpgo(t, fixture, "", "help")
-	if err != nil || !strings.Contains(out, "KPGO_DATABASE") {
+	out, _, err := kpass(t, fixture, "", "help")
+	if err != nil || !strings.Contains(out, "KPASS_DATABASE") {
 		t.Errorf("help = %v, %q", err, out)
 	}
-	if _, _, err := kpgo(t, fixture, fixturePass+"\n", "show", "Work/Example", "-c"); err == nil || !strings.Contains(err.Error(), "before") {
+	if _, _, err := kpass(t, fixture, fixturePass+"\n", "show", "Work/Example", "-c"); err == nil || !strings.Contains(err.Error(), "before") {
 		t.Errorf("an option after the arguments = %v", err)
 	}
 }
 
 func TestNoDatabase(t *testing.T) {
-	_, _, err := kpgoEnv(t, map[string]string{}, "", "ls")
-	if err == nil || !strings.Contains(err.Error(), "KPGO_DATABASE") {
+	_, _, err := kpassEnv(t, map[string]string{}, "", "ls")
+	if err == nil || !strings.Contains(err.Error(), "KPASS_DATABASE") {
 		t.Errorf("err = %v", err)
 	}
 	// -d stands in for the environment.
-	if _, _, err := kpgoEnv(t, map[string]string{}, fixturePass+"\n", "-d", fixture, "ls"); err != nil {
+	if _, _, err := kpassEnv(t, map[string]string{}, fixturePass+"\n", "-d", fixture, "ls"); err != nil {
 		t.Errorf("-d = %v", err)
 	}
 }
 
 func TestWrongPassphrase(t *testing.T) {
-	if _, _, err := kpgo(t, fixture, "wrong\n", "ls"); err == nil {
+	if _, _, err := kpass(t, fixture, "wrong\n", "ls"); err == nil {
 		t.Error("the wrong passphrase opened the database")
 	}
 }
