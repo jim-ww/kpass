@@ -15,7 +15,7 @@ import (
 var editCmd = &command{
 	name:    "edit",
 	args:    "<entry>",
-	summary: "Edit an entry in $EDITOR, creating it if it does not exist",
+	summary: "Edit an entry in $EDITOR, creating it if it is new",
 	run: func(r *runner, args []string) error {
 		fs := r.flags()
 		args, err := r.parse(fs, args, 1, 1)

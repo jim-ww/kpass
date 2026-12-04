@@ -22,7 +22,7 @@ func parseFormat(name string) (kdbx.Format, error) {
 var exportCmd = &command{
 	name:    "export",
 	args:    "[-f format]",
-	summary: "Write every entry, passwords included, to standard output",
+	summary: "Write everything, passwords included, to standard output",
 	run: func(r *runner, args []string) error {
 		fs := r.flags()
 		name := fs.String("f", "json", fmt.Sprintf("format: %s", joinNames(kdbx.Formats())))
@@ -44,7 +44,7 @@ var exportCmd = &command{
 var importCmd = &command{
 	name:    "import",
 	args:    "[-f format] [-g group] [-r] <file|->",
-	summary: "Add the entries of an export; existing ones are skipped unless -r",
+	summary: "Add the entries of an export",
 	run: func(r *runner, args []string) error {
 		fs := r.flags()
 		name := fs.String("f", "", "format, if the file name does not say: "+joinNames(kdbx.Formats()))
@@ -104,7 +104,7 @@ var importCmd = &command{
 var mergeCmd = &command{
 	name:    "merge",
 	args:    "[-s] [-k keyfile] [-no-password] <file>",
-	summary: "Bring changes from another copy of the database into this one",
+	summary: "Bring in changes from another copy of the database",
 	run: func(r *runner, args []string) error {
 		fs := r.flags()
 		same := fs.Bool("s", false, "the other copy opens with the same passphrase and key file")

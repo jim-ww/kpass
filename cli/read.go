@@ -128,7 +128,7 @@ var showCmd = &command{
 var findCmd = &command{
 	name:    "find",
 	args:    "<text>...",
-	summary: "List entries whose path, username, URL, tags, notes or fields contain the text",
+	summary: "List entries containing some text anywhere but in passwords",
 	run: func(r *runner, args []string) error {
 		fs := r.flags()
 		args, err := r.parse(fs, args, 1, -1)

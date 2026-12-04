@@ -93,7 +93,7 @@ func splitPath(path string) (group, name string) {
 var generateCmd = &command{
 	name:    "generate",
 	args:    "[-n] [-w] [-c] [-i] [entry] [length]",
-	summary: "Generate a password and store it as a new entry, or just print it",
+	summary: "Generate a password, and store it if an entry is named",
 	run: func(r *runner, args []string) error {
 		fs := r.flags()
 		noSymbols := fs.Bool("n", false, "letters and digits only")
@@ -192,7 +192,7 @@ func (r *runner) storeGenerated(path, password string, inPlace bool) error {
 var rmCmd = &command{
 	name:    "rm",
 	args:    "[-r] [-f] <entry|group>",
-	summary: "Move an entry or a group to the recycle bin, or delete it from there",
+	summary: "Move to the recycle bin, or delete from there",
 	run: func(r *runner, args []string) error {
 		fs := r.flags()
 		recursive := fs.Bool("r", false, "delete a group and everything in it")

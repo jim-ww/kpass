@@ -104,7 +104,7 @@ func Run(ctx context.Context, args []string, stdio IO, getenv func(string) strin
 }
 
 func (r *runner) usage(w io.Writer) {
-	fmt.Fprint(w, `usage: kpgo [-d database] [command] [arguments]
+	fmt.Fprint(w, `usage: kpgo [-d database] [command] [options] [arguments]
 
 With no command, kpgo lists the database. A first argument that is not a
 command is an entry to show. Options go before arguments.
@@ -113,14 +113,16 @@ Commands:
 `)
 	width := 0
 	for _, c := range commands {
-		width = max(width, len(c.name)+1+len(c.args))
+		if c.summary != "" {
+			width = max(width, len(c.name))
+		}
 	}
 	for _, c := range commands {
-		if c.summary == "" {
-			continue
+		if c.summary != "" {
+			fmt.Fprintf(w, "  %-*s  %s\n", width, c.name, c.summary)
 		}
-		fmt.Fprintf(w, "  %-*s  %s\n", width, strings.TrimSpace(c.name+" "+c.args), c.summary)
 	}
+	fmt.Fprint(w, "\nkpgo <command> -h shows a command's options.\n")
 	fmt.Fprint(w, `
 Environment:
   KPGO_DATABASE          the database file

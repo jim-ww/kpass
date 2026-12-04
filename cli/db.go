@@ -141,7 +141,7 @@ var initCmd = &command{
 var dbCmd = &command{
 	name:    "db",
 	args:    "[options]",
-	summary: "Show the database's settings, or change its passphrase, key file or encryption",
+	summary: "Show or change the database's credentials and encryption",
 	run: func(r *runner, args []string) error {
 		fs := r.flags()
 		var f format

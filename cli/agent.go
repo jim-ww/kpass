@@ -20,7 +20,7 @@ import (
 var agentCmd = &command{
 	name:    "agent",
 	args:    "[-b] [-q] | status | stop",
-	summary: "Hold the keys so the passphrase is typed once; -b also serves the browser extension",
+	summary: "Keep the database unlocked; -b also serves the browser",
 	run: func(r *runner, args []string) error {
 		fs := r.flags()
 		withBrowser := fs.Bool("b", false, "also answer the KeePassXC browser extension")
@@ -125,7 +125,7 @@ var lockCmd = &command{
 var browserCmd = &command{
 	name:    "browser",
 	args:    "install | uninstall | status [browser...]",
-	summary: "Set up browsers to reach kpgo through the KeePassXC extension",
+	summary: "Set up browsers for the KeePassXC extension",
 	run: func(r *runner, args []string) error {
 		args, err := r.parse(r.flags(), args, 1, -1)
 		if err != nil {

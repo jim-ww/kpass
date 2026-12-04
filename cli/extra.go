@@ -12,7 +12,7 @@ import (
 var attachCmd = &command{
 	name:    "attach",
 	args:    "[-x name | -d name | -n name] <entry> [file...]",
-	summary: "List, add, extract (-x) or delete (-d) an entry's attachments",
+	summary: "List, add, extract or delete attachments",
 	run: func(r *runner, args []string) error {
 		fs := r.flags()
 		extract := fs.String("x", "", "write this attachment to standard output")
@@ -89,7 +89,7 @@ var attachCmd = &command{
 var historyCmd = &command{
 	name:    "history",
 	args:    "[-r] <entry> [n]",
-	summary: "List an entry's previous versions, show one, or restore it with -r",
+	summary: "List, show or restore previous versions of an entry",
 	run: func(r *runner, args []string) error {
 		fs := r.flags()
 		restore := fs.Bool("r", false, "restore version n, the most recent if not given")
@@ -146,7 +146,7 @@ var historyCmd = &command{
 var trashCmd = &command{
 	name:    "trash",
 	args:    "[-r entry | -e [-f]]",
-	summary: "List the recycle bin, restore an entry from it (-r), or empty it (-e)",
+	summary: "List, restore from or empty the recycle bin",
 	run: func(r *runner, args []string) error {
 		fs := r.flags()
 		restore := fs.String("r", "", "put this entry back where it was deleted from")
