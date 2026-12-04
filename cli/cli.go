@@ -1,0 +1,244 @@
+// Package cli is kpgo's command line: a handful of commands in the manner of
+// pass, configured through the environment.
+package cli
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// IO is where a run reads and writes.
+type IO struct {
+	In       io.Reader
+	Out, Err io.Writer
+}
+
+// command is one subcommand. Its flags come before its arguments, as with any
+// program using the standard flag package.
+type command struct {
+	name    string
+	args    string // usage after the name, e.g. "[-c] <entry> [field]"
+	summary string
+	run     func(r *runner, args []string) error
+}
+
+// commands is the whole interface, in the order help lists it. It is filled
+// in by init, since the commands themselves refer back to it.
+var commands []*command
+
+func init() {
+	commands = []*command{
+		lsCmd, showCmd, findCmd,
+		helpCmd, clearClipboardCmd,
+	}
+}
+
+func lookup(name string) *command {
+	for _, c := range commands {
+		if c.name == name {
+			return c
+		}
+	}
+	return nil
+}
+
+// runner carries one invocation: where it reads and writes, its environment,
+// and the database it was pointed at.
+type runner struct {
+	ctx    context.Context
+	cmd    *command
+	io     IO
+	getenv func(string) string
+	dbFlag string
+
+	prompts *prompter
+}
+
+// Run executes kpgo with args, not including the program name.
+//
+// With no command it lists the database; a first argument that is not a
+// command is the entry to show. getenv is os.Getenv outside tests.
+func Run(ctx context.Context, args []string, stdio IO, getenv func(string) string) error {
+	r := &runner{ctx: ctx, io: stdio, getenv: getenv}
+
+	global := flag.NewFlagSet("kpgo", flag.ContinueOnError)
+	global.SetOutput(stdio.Err)
+	global.StringVar(&r.dbFlag, "d", "", "database to use instead of $KPGO_DATABASE")
+	global.Usage = func() { r.usage(stdio.Err) }
+	if err := global.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return err
+	}
+	args = global.Args()
+
+	c, rest := lsCmd, args
+	switch {
+	case len(args) == 0:
+	case lookup(args[0]) != nil:
+		c, rest = lookup(args[0]), args[1:]
+	default:
+		c = showCmd
+	}
+
+	r.cmd = c
+	err := c.run(r, rest)
+	if errors.Is(err, errHelp) {
+		return nil
+	}
+	return err
+}
+
+func (r *runner) usage(w io.Writer) {
+	fmt.Fprint(w, `usage: kpgo [-d database] [command] [arguments]
+
+With no command, kpgo lists the database. A first argument that is not a
+command is an entry to show. Options go before arguments.
+
+Commands:
+`)
+	width := 0
+	for _, c := range commands {
+		width = max(width, len(c.name)+1+len(c.args))
+	}
+	for _, c := range commands {
+		if c.summary == "" {
+			continue
+		}
+		fmt.Fprintf(w, "  %-*s  %s\n", width, strings.TrimSpace(c.name+" "+c.args), c.summary)
+	}
+	fmt.Fprint(w, `
+Environment:
+  KPGO_DATABASE          the database file
+  KPGO_KEYFILE           key file protecting it
+  KPGO_NO_PASSWORD       set when the key file is the only credential
+  KPGO_CLIP_TIME         seconds before a copied value is cleared (45)
+  KPGO_GENERATED_LENGTH  length of generated passwords (24)
+  KPGO_BACKUPS           previous versions kept beside the database (10)
+  KPGO_BACKUP_DIR        where to keep them instead
+  KPGO_AGENT_SOCKET      the agent's socket, if not the default
+  KPGO_AGENT_TIMEOUT     how long the agent keeps keys when idle (15m)
+  KPGO_BROWSER_SOCKET    the browser integration's socket, if not the default
+  KPGO_BROWSER_APPROVE   command run to approve each browser request
+  EDITOR                 what edit opens
+`)
+}
+
+// flags returns a flag set for the running command that prints its usage on
+// -h.
+func (r *runner) flags() *flag.FlagSet {
+	c := r.cmd
+	fs := flag.NewFlagSet(c.name, flag.ContinueOnError)
+	fs.SetOutput(r.io.Err)
+	fs.Usage = func() {
+		fmt.Fprintf(r.io.Err, "usage: kpgo %s %s\n", c.name, c.args)
+		if c.summary != "" {
+			fmt.Fprintf(r.io.Err, "\n%s.\n", c.summary)
+		}
+		hasFlags := false
+		fs.VisitAll(func(*flag.Flag) { hasFlags = true })
+		if hasFlags {
+			fmt.Fprintln(r.io.Err)
+			fs.PrintDefaults()
+		}
+	}
+	return fs
+}
+
+// errHelp ends a command quietly after -h printed its usage.
+var errHelp = errors.New("help shown")
+
+// parse parses a command's flags and checks it got between min and max
+// positional arguments; max < 0 means no limit.
+func (r *runner) parse(fs *flag.FlagSet, args []string, min, max int) ([]string, error) {
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil, errHelp
+		}
+		return nil, err
+	}
+	rest := fs.Args()
+	if len(rest) < min || (max >= 0 && len(rest) > max) {
+		fs.Usage()
+		return nil, errors.New("wrong number of arguments")
+	}
+	// The standard flag package stops at the first argument; an option after
+	// it would otherwise be taken for an entry name.
+	for _, a := range rest {
+		if strings.HasPrefix(a, "-") && len(a) > 1 && fs.Lookup(strings.TrimLeft(a, "-")) != nil {
+			return nil, fmt.Errorf("%s has to come before the arguments", a)
+		}
+	}
+	return rest, nil
+}
+
+// Settings, all from the environment.
+
+func (r *runner) env(name string) string { return r.getenv("KPGO_" + name) }
+
+func (r *runner) envInt(name string, fallback int) (int, error) {
+	s := r.env(name)
+	if s == "" {
+		return fallback, nil
+	}
+	n, err := strconv.Atoi(s)
+	if err != nil {
+		return 0, fmt.Errorf("KPGO_%s: %q is not a number", name, s)
+	}
+	return n, nil
+}
+
+// envDuration reads a duration, taking a bare number as seconds.
+func (r *runner) envDuration(name string, fallback time.Duration) (time.Duration, error) {
+	s := r.env(name)
+	if s == "" {
+		return fallback, nil
+	}
+	if n, err := strconv.Atoi(s); err == nil {
+		return time.Duration(n) * time.Second, nil
+	}
+	d, err := time.ParseDuration(s)
+	if err != nil {
+		return 0, fmt.Errorf("KPGO_%s: %q is not a duration", name, s)
+	}
+	return d, nil
+}
+
+func (r *runner) envBool(name string) bool {
+	s := r.env(name)
+	return s != "" && s != "0" && !strings.EqualFold(s, "false")
+}
+
+// absolutePath expands a leading ~ and makes path absolute. The agent keys
+// databases by path, so the same file reached two ways has to get one name.
+func absolutePath(path string) (string, error) {
+	if path == "~" || strings.HasPrefix(path, "~/") {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", fmt.Errorf("expanding %s: %w", path, err)
+		}
+		path = filepath.Join(home, path[1:])
+	}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", fmt.Errorf("resolving %s: %w", path, err)
+	}
+	return abs, nil
+}
+
+var helpCmd = &command{
+	name: "help",
+	run: func(r *runner, args []string) error {
+		r.usage(r.io.Out)
+		return nil
+	},
+}

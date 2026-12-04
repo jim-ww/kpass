@@ -225,9 +225,11 @@ func parseForm(text string) (form, error) {
 		if err != nil {
 			return f, err
 		}
-		id := field.key
-		if !field.quoted && isReserved(id) {
-			id = strings.ToLower(id)
+		// A reserved key is the same key in any case; a quoted one is a
+		// custom field and only ever clashes with its exact self.
+		id := "custom " + field.key
+		if !field.quoted && isReserved(field.key) {
+			id = strings.ToLower(field.key)
 		}
 		if prev, dup := seen[id]; dup {
 			return f, errorAt(i+1, "%q is already set on line %d", field.key, prev)
