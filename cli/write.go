@@ -132,13 +132,9 @@ var generateCmd = &command{
 
 		var password string
 		if *words {
-			password, err = genpass.Passphrase(genpass.PassphraseOptions{Words: length, Separator: "-"})
+			password, err = genpass.Passphrase(length, "-")
 		} else {
-			sets := genpass.DefaultSets
-			if !*noSymbols {
-				sets |= genpass.Special
-			}
-			password, err = genpass.Password(genpass.Options{Length: length, Sets: sets})
+			password, err = genpass.Password(length, !*noSymbols)
 		}
 		if err != nil {
 			return err

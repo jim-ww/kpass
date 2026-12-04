@@ -300,7 +300,7 @@ func targetGroup(db *kdbx.DB, req request) (*kdbx.Group, error) {
 }
 
 func (sess *session) generatePassword() (response, int) {
-	password, err := genpass.Password(genpass.Options{Length: 24, Sets: genpass.DefaultSets | genpass.Special})
+	password, err := genpass.Password(24, true)
 	if err != nil {
 		return response{}, ErrorUnknown
 	}

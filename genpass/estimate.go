@@ -197,7 +197,7 @@ func wordBits(seg []rune) (float64, bool) {
 		return 0, false
 	}
 
-	bits := math.Log2(float64(len(DefaultWordlist())))
+	bits := math.Log2(float64(len(wordlist())))
 	if word != string(seg) {
 		// Some capitalisation was applied; charge for choosing which.
 		bits += math.Log2(float64(len(seg)) + 2)
@@ -206,7 +206,7 @@ func wordBits(seg []rune) (float64, bool) {
 }
 
 var wordSet = sync.OnceValue(func() map[string]bool {
-	words := DefaultWordlist()
+	words := wordlist()
 	set := make(map[string]bool, len(words))
 	for _, w := range words {
 		set[w] = true

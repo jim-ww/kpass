@@ -322,7 +322,7 @@ type commandApprover struct {
 	logger  *slog.Logger
 }
 
-func (a commandApprover) Associate(id string) bool    { return a.ask("associate", id, "") }
+func (a commandApprover) Associate(id string) bool   { return a.ask("associate", id, "") }
 func (a commandApprover) Access(id, url string) bool { return a.ask("access", id, url) }
 
 func (a commandApprover) ask(kind, id, url string) bool {
