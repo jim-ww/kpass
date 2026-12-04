@@ -4,10 +4,9 @@ import (
 	"fmt"
 
 	"github.com/spf13/cobra"
-	"github.com/spf13/viper"
 )
 
-func newCopyCmd(v *viper.Viper) *cobra.Command {
+func newCopyCmd(v *settings) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "cp <entry> <destination>",
 		Aliases: []string{"copy", "duplicate"},

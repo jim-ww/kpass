@@ -7,12 +7,11 @@ import (
 	"github.com/jim/kpgo/autotype"
 	"github.com/jim/kpgo/kdbx"
 	"github.com/spf13/cobra"
-	"github.com/spf13/viper"
 )
 
 const prefixAutotype = "autotype"
 
-func newTypeCmd(v *viper.Viper) *cobra.Command {
+func newTypeCmd(v *settings) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "type <entry>",
 		Aliases: []string{"autotype"},

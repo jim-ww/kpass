@@ -7,10 +7,9 @@ import (
 	"github.com/jim/kpgo/kdbx"
 	"github.com/jim/kpgo/otp"
 	"github.com/spf13/cobra"
-	"github.com/spf13/viper"
 )
 
-func newOTPCmd(v *viper.Viper) *cobra.Command {
+func newOTPCmd(v *settings) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "otp <entry>",
 		Aliases: []string{"totp"},
@@ -90,7 +89,7 @@ func followCodes(cmd *cobra.Command, config otp.Config) error {
 	}
 }
 
-func newOTPSetCmd(v *viper.Viper) *cobra.Command {
+func newOTPSetCmd(v *settings) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "set <entry> <secret-or-uri>",
 		Short: "Set up one-time passwords for an entry",
@@ -165,7 +164,7 @@ func applyOTPFlags(cmd *cobra.Command, config *otp.Config) error {
 	return config.Validate()
 }
 
-func newOTPRemoveCmd(v *viper.Viper) *cobra.Command {
+func newOTPRemoveCmd(v *settings) *cobra.Command {
 	return &cobra.Command{
 		Use:     "rm <entry>",
 		Aliases: []string{"remove"},

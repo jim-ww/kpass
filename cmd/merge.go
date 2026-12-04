@@ -5,10 +5,9 @@ import (
 
 	"github.com/jim/kpgo/kdbx"
 	"github.com/spf13/cobra"
-	"github.com/spf13/viper"
 )
 
-func newMergeCmd(v *viper.Viper) *cobra.Command {
+func newMergeCmd(v *settings) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "merge <other database>",
 		Short: "Bring changes from another copy of the database into this one",

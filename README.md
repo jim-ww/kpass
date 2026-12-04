@@ -41,26 +41,18 @@ kpgo show Work/Example
 kpgo clip Work/Example
 ```
 
-Set the database once in `~/.config/kpgo/config.yaml` instead of exporting it —
+Set the database once in `~/.config/kpgo/config.json` instead of exporting it —
 `kpgo config --example` prints a file to start from:
 
-```yaml
-database: ~/passwords.kdbx
-backup-count: 10
-
-generate:
-  length: 32
-  special: true
-
-diceware:
-  words: 6
-  separator: "-"
-
-clipboard:
-  timeout: 15s
-
-audit:
-  min-entropy: 70
+```json
+{
+  "database": "~/passwords.kdbx",
+  "backup-count": 10,
+  "generate": { "length": 32, "special": true },
+  "diceware": { "words": 6, "separator": "-" },
+  "clipboard": { "timeout": "15s" },
+  "audit": { "min-entropy": 70 }
+}
 ```
 
 Every setting can also be given as a flag, or as an environment variable named
@@ -152,11 +144,13 @@ them, set `browser.approve-command` to something that asks you — it gets
 `KPGO_REQUEST`, `KPGO_BROWSER` and `KPGO_URL` in its environment and approves by
 exiting zero:
 
-```yaml
-browser:
-  enabled: true
-  approve-command: >
-    zenity --question --text="Allow $KPGO_BROWSER to read credentials for $KPGO_URL?"
+```json
+{
+  "browser": {
+    "enabled": true,
+    "approve-command": "zenity --question --text=\"Allow $KPGO_BROWSER to read credentials for $KPGO_URL?\""
+  }
+}
 ```
 
 ## Auto-type

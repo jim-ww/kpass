@@ -12,7 +12,6 @@ import (
 	"github.com/jim/kpgo/otp"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
-	"github.com/spf13/viper"
 )
 
 // addEntryFlags declares the flags that add and edit share. The generator flags
@@ -149,7 +148,7 @@ func setCustomFields(entry *kdbx.Entry, assignments []string, protected bool) er
 
 // generatorOptions reads the generator flags, falling back to the same
 // configuration the generate command uses.
-func generatorOptions(v *viper.Viper, cmd *cobra.Command) genpass.Options {
+func generatorOptions(v *settings, cmd *cobra.Command) genpass.Options {
 	bindPrefixed(v, cmd.Flags(), prefixGenerate)
 
 	return genpass.Options{

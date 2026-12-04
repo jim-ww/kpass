@@ -6,10 +6,9 @@ import (
 
 	"github.com/jim/kpgo/kdbx"
 	"github.com/spf13/cobra"
-	"github.com/spf13/viper"
 )
 
-func newInfoCmd(v *viper.Viper) *cobra.Command {
+func newInfoCmd(v *settings) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "info",
 		Aliases: []string{"db-info"},

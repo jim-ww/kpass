@@ -5,10 +5,9 @@ import (
 
 	"github.com/jim/kpgo/kdbx"
 	"github.com/spf13/cobra"
-	"github.com/spf13/viper"
 )
 
-func newDBCmd(v *viper.Viper) *cobra.Command {
+func newDBCmd(v *settings) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "db",
 		Short:   "Create and configure databases",
@@ -78,7 +77,7 @@ func formatSettings(cmd *cobra.Command) (cipher kdbx.Cipher, kdf kdbx.KDF, itera
 	return cipher, kdf, iterations, memory, parallelism, nil
 }
 
-func newDBCreateCmd(v *viper.Viper) *cobra.Command {
+func newDBCreateCmd(v *settings) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "create <file>",
 		Short: "Create a new database",
@@ -131,12 +130,12 @@ opens. An existing file is never overwritten.`,
 
 			// Naming the database on every command gets old quickly, and the
 			// moment just after making one is when to say so.
-			if v.ConfigFileUsed() == "" {
+			if v.fileUsed() == "" {
 				dir, err := configDir()
 				if err == nil {
 					fmt.Fprintf(out, "\nTo use it without naming it every time:\n"+
-						"    mkdir -p %s && kpgo config --example > %s/config.yaml\n"+
-						"and set the database line to %s\n", dir, dir, db.Path())
+						"    mkdir -p %s && kpgo config --example > %s/config.json\n"+
+						"and set \"database\" in it to %s\n", dir, dir, db.Path())
 				}
 			}
 			return nil
@@ -153,7 +152,7 @@ opens. An existing file is never overwritten.`,
 	return cmd
 }
 
-func newDBEditCmd(v *viper.Viper) *cobra.Command {
+func newDBEditCmd(v *settings) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "edit",
 		Short: "Change a database's settings or credentials",

@@ -5,7 +5,6 @@ import (
 
 	"github.com/jim/kpgo/kdbx"
 	"github.com/spf13/cobra"
-	"github.com/spf13/viper"
 )
 
 // Completing an entry path needs the database open, which is exactly what the
@@ -13,7 +12,7 @@ import (
 // nothing rather than demanding a passphrase in the middle of a keystroke.
 
 // completeEntries completes entry paths.
-func completeEntries(v *viper.Viper) func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
+func completeEntries(v *settings) func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
 	return func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 		db, ok := openForCompletion(cmd, v)
 		if !ok {
@@ -31,7 +30,7 @@ func completeEntries(v *viper.Viper) func(*cobra.Command, []string, string) ([]s
 }
 
 // completeGroups completes group paths.
-func completeGroups(v *viper.Viper) func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
+func completeGroups(v *settings) func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
 	return func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 		db, ok := openForCompletion(cmd, v)
 		if !ok {
@@ -59,7 +58,7 @@ func completeGroups(v *viper.Viper) func(*cobra.Command, []string, string) ([]st
 
 // completeEntriesThenGroups completes an entry for the first argument and a
 // group for the second, which is the shape of the move command.
-func completeEntriesThenGroups(v *viper.Viper) func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
+func completeEntriesThenGroups(v *settings) func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
 	return func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 		if len(args) == 0 {
 			entries, directive := completeEntries(v)(cmd, args, toComplete)
@@ -71,7 +70,7 @@ func completeEntriesThenGroups(v *viper.Viper) func(*cobra.Command, []string, st
 }
 
 // completeFields completes the field names of the entry already named.
-func completeFields(v *viper.Viper) func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
+func completeFields(v *settings) func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
 	return func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 		if len(args) == 0 {
 			return nil, cobra.ShellCompDirectiveNoFileComp
@@ -96,7 +95,7 @@ func completeFields(v *viper.Viper) func(*cobra.Command, []string, string) ([]st
 }
 
 // completeAttachments completes the attachment names of the entry already named.
-func completeAttachments(v *viper.Viper) func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
+func completeAttachments(v *settings) func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
 	return func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 		if len(args) == 0 {
 			return completeEntries(v)(cmd, args, toComplete)
@@ -125,7 +124,7 @@ func completeAttachments(v *viper.Viper) func(*cobra.Command, []string, string) 
 }
 
 // openForCompletion opens the database only if it can be done silently.
-func openForCompletion(cmd *cobra.Command, v *viper.Viper) (*kdbx.DB, bool) {
+func openForCompletion(cmd *cobra.Command, v *settings) (*kdbx.DB, bool) {
 	// Completion runs through a command cobra parses itself, after the root's
 	// setup has already run, so the configuration has to be resolved again now
 	// that --config has a value.
@@ -169,7 +168,7 @@ func openForCompletion(cmd *cobra.Command, v *viper.Viper) (*kdbx.DB, bool) {
 
 // completeFieldsAfterEntry completes an entry first and then one of its fields,
 // which is the shape of the clip command.
-func completeFieldsAfterEntry(v *viper.Viper) func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
+func completeFieldsAfterEntry(v *settings) func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
 	return func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 		if len(args) == 0 {
 			return completeEntries(v)(cmd, args, toComplete)
@@ -179,7 +178,7 @@ func completeFieldsAfterEntry(v *viper.Viper) func(*cobra.Command, []string, str
 }
 
 // completeTags completes the tags already in use.
-func completeTags(v *viper.Viper) func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
+func completeTags(v *settings) func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
 	return func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 		db, ok := openForCompletion(cmd, v)
 		if !ok {

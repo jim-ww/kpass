@@ -8,12 +8,11 @@ import (
 	"github.com/jim/kpgo/clipboard"
 	"github.com/jim/kpgo/kdbx"
 	"github.com/spf13/cobra"
-	"github.com/spf13/viper"
 )
 
 const prefixClipboard = "clipboard"
 
-func newClipCmd(v *viper.Viper) *cobra.Command {
+func newClipCmd(v *settings) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "clip <entry> [field]",
 		Short: "Copy a field to the clipboard",

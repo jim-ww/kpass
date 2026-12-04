@@ -3,6 +3,7 @@ package cmd
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -71,8 +72,8 @@ func runAgent(t *testing.T, socket, db, input string, args ...string) (string, s
 func writeAgentConfig(t *testing.T, socket string) string {
 	t.Helper()
 
-	path := filepath.Join(t.TempDir(), "config.yaml")
-	content := "agent:\n  socket: " + socket + "\n"
+	path := filepath.Join(t.TempDir(), "config.json")
+	content := fmt.Sprintf(`{"agent": {"socket": %q}}`, socket)
 	if err := writeFile(t, path, content); err != nil {
 		t.Fatal(err)
 	}

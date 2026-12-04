@@ -6,10 +6,9 @@ import (
 
 	"github.com/jim/kpgo/kdbx"
 	"github.com/spf13/cobra"
-	"github.com/spf13/viper"
 )
 
-func newAddCmd(v *viper.Viper) *cobra.Command {
+func newAddCmd(v *settings) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "add <entry>",
 		Aliases: []string{"new"},
@@ -62,7 +61,7 @@ The last path element becomes the entry's title. Without --password-prompt or
 	return cmd
 }
 
-func newEditCmd(v *viper.Viper) *cobra.Command {
+func newEditCmd(v *settings) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "edit <entry>",
 		Short: "Change an entry",
@@ -144,7 +143,7 @@ func anyEntryFlagChanged(cmd *cobra.Command) bool {
 	return false
 }
 
-func newRemoveCmd(v *viper.Viper) *cobra.Command {
+func newRemoveCmd(v *settings) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "rm <entry>",
 		Aliases: []string{"remove", "delete"},
@@ -201,7 +200,7 @@ asked about first unless --force is given.`,
 	return cmd
 }
 
-func newMoveCmd(v *viper.Viper) *cobra.Command {
+func newMoveCmd(v *settings) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "mv <entry|group> <destination>",
 		Aliases: []string{"move", "rename"},
@@ -299,7 +298,7 @@ func parentOf(parent, name string) string {
 	return parent + kdbx.PathSeparator + name
 }
 
-func newMkdirCmd(v *viper.Viper) *cobra.Command {
+func newMkdirCmd(v *settings) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "mkdir <group>",
 		Short:   "Create a group",
@@ -331,7 +330,7 @@ func newMkdirCmd(v *viper.Viper) *cobra.Command {
 	return cmd
 }
 
-func newRmdirCmd(v *viper.Viper) *cobra.Command {
+func newRmdirCmd(v *settings) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "rmdir <group>",
 		Short: "Delete a group",

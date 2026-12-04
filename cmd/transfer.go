@@ -8,10 +8,9 @@ import (
 
 	"github.com/jim/kpgo/kdbx"
 	"github.com/spf13/cobra"
-	"github.com/spf13/viper"
 )
 
-func newExportCmd(v *viper.Viper) *cobra.Command {
+func newExportCmd(v *settings) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "export",
 		Short: "Write the database's contents out in plaintext",
@@ -109,7 +108,7 @@ func createExport(path string, force bool) (*os.File, error) {
 	return file, nil
 }
 
-func newImportCmd(v *viper.Viper) *cobra.Command {
+func newImportCmd(v *settings) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "import <file>",
 		Short: "Add entries from an export into the database",

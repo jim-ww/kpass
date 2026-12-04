@@ -7,10 +7,9 @@ import (
 	"github.com/jim/kpgo/kdbx"
 
 	"github.com/spf13/cobra"
-	"github.com/spf13/viper"
 )
 
-func newSearchCmd(v *viper.Viper) *cobra.Command {
+func newSearchCmd(v *settings) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "search [term]",
 		Aliases: []string{"find"},

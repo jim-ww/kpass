@@ -8,10 +8,9 @@ import (
 
 	"github.com/jim/kpgo/kdbx"
 	"github.com/spf13/cobra"
-	"github.com/spf13/viper"
 )
 
-func newAttachmentCmd(v *viper.Viper) *cobra.Command {
+func newAttachmentCmd(v *settings) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "attachment",
 		Aliases: []string{"att"},
@@ -27,7 +26,7 @@ func newAttachmentCmd(v *viper.Viper) *cobra.Command {
 	return cmd
 }
 
-func newAttachmentListCmd(v *viper.Viper) *cobra.Command {
+func newAttachmentListCmd(v *settings) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "ls <entry>",
 		Aliases: []string{"list"},
@@ -60,7 +59,7 @@ func newAttachmentListCmd(v *viper.Viper) *cobra.Command {
 	return cmd
 }
 
-func newAttachmentExportCmd(v *viper.Viper) *cobra.Command {
+func newAttachmentExportCmd(v *settings) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "export <entry> <name> [file]",
 		Short: "Write an attachment to a file",
@@ -169,7 +168,7 @@ func exportAll(cmd *cobra.Command, entry *kdbx.Entry, directory string, force bo
 	return nil
 }
 
-func newAttachmentImportCmd(v *viper.Viper) *cobra.Command {
+func newAttachmentImportCmd(v *settings) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "import <entry> <file> [name]",
 		Short: "Store a file inside an entry",
@@ -208,7 +207,7 @@ name is given. An attachment of the same name is replaced.`,
 	return cmd
 }
 
-func newAttachmentRemoveCmd(v *viper.Viper) *cobra.Command {
+func newAttachmentRemoveCmd(v *settings) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "rm <entry> <name>",
 		Aliases: []string{"remove"},

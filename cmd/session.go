@@ -7,11 +7,8 @@ import (
 	"github.com/jim/kpgo/agent"
 	"github.com/jim/kpgo/kdbx"
 	"github.com/spf13/cobra"
-	"github.com/spf13/viper"
 )
 
-// kdbxDefaultBackupCount mirrors the kdbx default so it can be a Viper default.
-const kdbxDefaultBackupCount = kdbx.DefaultBackupCount
 
 // session holds what a command needs to talk to one database: the resolved
 // configuration and a single prompter, so that a command asking for two secrets
@@ -19,12 +16,12 @@ const kdbxDefaultBackupCount = kdbx.DefaultBackupCount
 // buffer.
 type session struct {
 	cmd   *cobra.Command
-	v     *viper.Viper
+	v     *settings
 	p     *prompter
 	agent *agent.Client
 }
 
-func newSession(cmd *cobra.Command, v *viper.Viper) *session {
+func newSession(cmd *cobra.Command, v *settings) *session {
 	return &session{cmd: cmd, v: v, p: newPrompter(cmd), agent: connectAgent(v)}
 }
 
@@ -95,6 +92,6 @@ func (s *session) save(db *kdbx.DB) error {
 }
 
 // openDatabase is the short form for a command that only reads.
-func openDatabase(cmd *cobra.Command, v *viper.Viper) (*kdbx.DB, error) {
+func openDatabase(cmd *cobra.Command, v *settings) (*kdbx.DB, error) {
 	return newSession(cmd, v).open()
 }

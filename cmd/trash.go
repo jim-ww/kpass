@@ -4,10 +4,9 @@ import (
 	"fmt"
 
 	"github.com/spf13/cobra"
-	"github.com/spf13/viper"
 )
 
-func newTrashCmd(v *viper.Viper) *cobra.Command {
+func newTrashCmd(v *settings) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "trash",
 		Aliases: []string{"recycle-bin"},
@@ -22,7 +21,7 @@ func newTrashCmd(v *viper.Viper) *cobra.Command {
 	return cmd
 }
 
-func newTrashListCmd(v *viper.Viper) *cobra.Command {
+func newTrashListCmd(v *settings) *cobra.Command {
 	return &cobra.Command{
 		Use:     "ls",
 		Aliases: []string{"list"},
@@ -52,7 +51,7 @@ func newTrashListCmd(v *viper.Viper) *cobra.Command {
 	}
 }
 
-func newTrashRestoreCmd(v *viper.Viper) *cobra.Command {
+func newTrashRestoreCmd(v *settings) *cobra.Command {
 	return &cobra.Command{
 		Use:   "restore <entry>",
 		Short: "Take an entry back out of the recycle bin",
@@ -82,7 +81,7 @@ If that group no longer exists the entry goes to the top level.`,
 	}
 }
 
-func newTrashEmptyCmd(v *viper.Viper) *cobra.Command {
+func newTrashEmptyCmd(v *settings) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "empty",
 		Short: "Permanently delete everything in the recycle bin",

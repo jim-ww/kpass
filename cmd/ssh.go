@@ -10,11 +10,10 @@ import (
 	"github.com/jim/kpgo/kdbx"
 	"github.com/jim/kpgo/sshkeys"
 	"github.com/spf13/cobra"
-	"github.com/spf13/viper"
 	"golang.org/x/crypto/ssh/agent"
 )
 
-func newSSHCmd(v *viper.Viper) *cobra.Command {
+func newSSHCmd(v *settings) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "ssh",
 		Short: "Use SSH keys stored in the database",
@@ -30,7 +29,7 @@ integration uses, so the two read each other's entries.`,
 	return cmd
 }
 
-func newSSHListCmd(v *viper.Viper) *cobra.Command {
+func newSSHListCmd(v *settings) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "ls",
 		Aliases: []string{"list"},
@@ -65,7 +64,7 @@ func newSSHListCmd(v *viper.Viper) *cobra.Command {
 	return cmd
 }
 
-func newSSHAddCmd(v *viper.Viper) *cobra.Command {
+func newSSHAddCmd(v *settings) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "add [entry...]",
 		Short: "Add SSH keys from the database to your agent",
@@ -113,7 +112,7 @@ those.`,
 	return cmd
 }
 
-func newSSHRemoveCmd(v *viper.Viper) *cobra.Command {
+func newSSHRemoveCmd(v *settings) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "rm [entry...]",
 		Aliases: []string{"remove"},

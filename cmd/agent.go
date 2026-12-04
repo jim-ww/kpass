@@ -12,12 +12,11 @@ import (
 
 	"github.com/jim/kpgo/agent"
 	"github.com/spf13/cobra"
-	"github.com/spf13/viper"
 )
 
 const prefixAgent = "agent"
 
-func newAgentCmd(v *viper.Viper) *cobra.Command {
+func newAgentCmd(v *settings) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "agent",
 		Short: "Hold the keys to a database so a passphrase is typed once",
@@ -109,7 +108,7 @@ runs at a time.`,
 	return cmd
 }
 
-func newAgentStatusCmd(v *viper.Viper) *cobra.Command {
+func newAgentStatusCmd(v *settings) *cobra.Command {
 	return &cobra.Command{
 		Use:   "status",
 		Short: "Show what the agent is holding",
@@ -152,7 +151,7 @@ func newAgentStatusCmd(v *viper.Viper) *cobra.Command {
 	}
 }
 
-func newAgentLockCmd(v *viper.Viper) *cobra.Command {
+func newAgentLockCmd(v *settings) *cobra.Command {
 	return &cobra.Command{
 		Use:   "lock",
 		Short: "Make the agent forget every key",
@@ -175,7 +174,7 @@ next command can unlock it again without restarting anything.`,
 	}
 }
 
-func newAgentForgetCmd(v *viper.Viper) *cobra.Command {
+func newAgentForgetCmd(v *settings) *cobra.Command {
 	return &cobra.Command{
 		Use:   "forget [database]",
 		Short: "Make the agent forget one database's keys",
@@ -208,7 +207,7 @@ func newAgentForgetCmd(v *viper.Viper) *cobra.Command {
 	}
 }
 
-func newAgentStopCmd(v *viper.Viper) *cobra.Command {
+func newAgentStopCmd(v *settings) *cobra.Command {
 	return &cobra.Command{
 		Use:   "stop",
 		Short: "Stop the agent",
@@ -231,7 +230,7 @@ func newAgentStopCmd(v *viper.Viper) *cobra.Command {
 
 // dialAgent connects for a command that needs the agent and should say so
 // plainly when there is none.
-func dialAgent(v *viper.Viper) (*agent.Client, error) {
+func dialAgent(v *settings) (*agent.Client, error) {
 	client, err := agent.Dial(v.GetString(key(prefixAgent, "socket")))
 	if err != nil {
 		return nil, err
@@ -241,7 +240,7 @@ func dialAgent(v *viper.Viper) (*agent.Client, error) {
 
 // connectAgent connects for an ordinary command, which works perfectly well
 // without one.
-func connectAgent(v *viper.Viper) *agent.Client {
+func connectAgent(v *settings) *agent.Client {
 	if !v.GetBool(key(prefixAgent, "enabled")) {
 		return nil
 	}

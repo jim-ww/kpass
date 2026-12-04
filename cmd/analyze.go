@@ -7,12 +7,11 @@ import (
 
 	"github.com/jim/kpgo/audit"
 	"github.com/spf13/cobra"
-	"github.com/spf13/viper"
 )
 
 const prefixAudit = "audit"
 
-func newAnalyzeCmd(v *viper.Viper) *cobra.Command {
+func newAnalyzeCmd(v *settings) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "analyze",
 		Aliases: []string{"audit", "health"},

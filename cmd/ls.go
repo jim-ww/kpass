@@ -8,10 +8,9 @@ import (
 
 	"github.com/jim/kpgo/kdbx"
 	"github.com/spf13/cobra"
-	"github.com/spf13/viper"
 )
 
-func newListCmd(v *viper.Viper) *cobra.Command {
+func newListCmd(v *settings) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "ls [group]",
 		Aliases: []string{"list"},

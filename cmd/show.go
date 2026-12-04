@@ -8,13 +8,12 @@ import (
 
 	"github.com/jim/kpgo/kdbx"
 	"github.com/spf13/cobra"
-	"github.com/spf13/viper"
 )
 
 // masked is what a protected field prints as until the user asks for it.
 const masked = "PROTECTED"
 
-func newShowCmd(v *viper.Viper) *cobra.Command {
+func newShowCmd(v *settings) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "show <entry>",
 		Short: "Show an entry",

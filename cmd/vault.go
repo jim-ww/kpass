@@ -12,7 +12,6 @@ import (
 	"github.com/jim/kpgo/autotype"
 	"github.com/jim/kpgo/browser"
 	"github.com/jim/kpgo/kdbx"
-	"github.com/spf13/viper"
 )
 
 // agentVault gives the browser integration access to the database, using the
@@ -95,7 +94,7 @@ func (a commandApprover) wait() time.Duration {
 
 // browserServer builds the browser integration for an agent, or nil if it is
 // not switched on.
-func browserServer(v *viper.Viper, server *agent.Server, logger *slog.Logger) (*browser.Server, error) {
+func browserServer(v *settings, server *agent.Server, logger *slog.Logger) (*browser.Server, error) {
 	if !v.GetBool(key(prefixBrowser, "enabled")) {
 		return nil, nil
 	}

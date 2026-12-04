@@ -6,7 +6,6 @@ import (
 	"github.com/jim/kpgo/genpass"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
-	"github.com/spf13/viper"
 )
 
 // Configuration keys for the generators. They are nested so that a config file
@@ -23,7 +22,7 @@ const (
 	prefixDiceware = "diceware"
 )
 
-func newGenerateCmd(v *viper.Viper) *cobra.Command {
+func newGenerateCmd(v *settings) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "generate",
 		Aliases: []string{"gen"},
@@ -84,7 +83,7 @@ Defaults can be set under "generate" in the configuration file.`,
 }
 
 // selectedSets maps the character set flags onto the generator's sets.
-func selectedSets(v *viper.Viper) genpass.CharSet {
+func selectedSets(v *settings) genpass.CharSet {
 	var sets genpass.CharSet
 	for flag, set := range map[string]genpass.CharSet{
 		"lower":    genpass.Lower,
@@ -100,7 +99,7 @@ func selectedSets(v *viper.Viper) genpass.CharSet {
 	return sets
 }
 
-func newDicewareCmd(v *viper.Viper) *cobra.Command {
+func newDicewareCmd(v *settings) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "diceware",
 		Short: "Generate a passphrase from random words",
@@ -149,7 +148,7 @@ Defaults can be set under "diceware" in the configuration file.`,
 	return cmd
 }
 
-func newEstimateCmd(v *viper.Viper) *cobra.Command {
+func newEstimateCmd(v *settings) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "estimate [password]",
 		Short: "Estimate how hard a password is to guess",
@@ -189,13 +188,9 @@ is taken into account. It is a lower bound, not a guarantee.`,
 const defaultGeneratedLength = 24
 
 // bindPrefixed binds a command's flags under a configuration prefix, so that
-// two commands with a "length" flag do not share one configuration key.
-func bindPrefixed(v *viper.Viper, flags *pflag.FlagSet, prefix string) {
-	flags.VisitAll(func(f *pflag.Flag) {
-		name := key(prefix, f.Name)
-		v.SetDefault(name, f.DefValue)
-		_ = v.BindPFlag(name, f)
-	})
+// --length on generate is the same setting as generate.length in the file.
+func bindPrefixed(v *settings, flags *pflag.FlagSet, prefix string) {
+	flags.VisitAll(func(f *pflag.Flag) { v.bindFlag(key(prefix, f.Name), f) })
 }
 
 func key(prefix, name string) string { return prefix + "." + name }

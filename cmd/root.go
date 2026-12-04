@@ -4,16 +4,14 @@
 package cmd
 
 import (
-	"errors"
-	"fmt"
+		"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/jim/kpgo/agent"
+	"github.com/jim/kpgo/kdbx"
 	"github.com/spf13/cobra"
-	"github.com/spf13/viper"
 )
 
 // Configuration keys. Each is also settable as KPGO_<KEY> with dashes replaced
@@ -48,7 +46,7 @@ func Execute() error { return NewRootCmd().Execute() }
 // NewRootCmd builds a complete, independent command tree with its own
 // configuration, so that tests can run several without sharing state.
 func NewRootCmd() *cobra.Command {
-	v := viper.New()
+	v := newSettings()
 
 	root := &cobra.Command{
 		Use:     "kpgo",
@@ -66,7 +64,7 @@ or the "database" key of the configuration file, in that order.`,
 	}
 
 	flags := root.PersistentFlags()
-	flags.String("config", "", "configuration file (default $XDG_CONFIG_HOME/kpgo/config.yaml)")
+	flags.String("config", "", "configuration file (default $XDG_CONFIG_HOME/kpgo/config.json)")
 	flags.StringP(keyDatabase, "d", "", "path to the .kdbx database")
 	flags.StringP(keyKeyFile, "k", "", "key file protecting the database")
 	flags.Bool(keyNoPassword, false, "the database has no passphrase")
@@ -120,25 +118,20 @@ const (
 	groupSetup = "setup"
 )
 
-func initConfig(v *viper.Viper, cmd *cobra.Command) error {
-	if file, _ := cmd.Flags().GetString("config"); file != "" {
-		v.SetConfigFile(file)
-	} else {
+func initConfig(v *settings, cmd *cobra.Command) error {
+	file, _ := cmd.Flags().GetString("config")
+	if file == "" {
 		dir, err := configDir()
 		if err != nil {
 			return err
 		}
-		v.AddConfigPath(dir)
-		v.SetConfigName("config")
-		v.SetConfigType("yaml")
+		file = filepath.Join(dir, configFileName)
 	}
 
-	// Every key needs a default, or a value that comes only from the
-	// environment stays invisible to Viper.
 	v.SetDefault(keyDatabase, "")
 	v.SetDefault(keyKeyFile, "")
 	v.SetDefault(keyNoPassword, false)
-	v.SetDefault(keyBackupCount, kdbxDefaultBackupCount)
+	v.SetDefault(keyBackupCount, kdbx.DefaultBackupCount)
 	v.SetDefault(keyBackupDir, "")
 	v.SetDefault(key(prefixAgent, "enabled"), true)
 	v.SetDefault(key(prefixAgent, "socket"), "")
@@ -148,23 +141,19 @@ func initConfig(v *viper.Viper, cmd *cobra.Command) error {
 	v.SetDefault(key(prefixBrowser, "approve-command"), "")
 	v.SetDefault(key(prefixBrowser, "approve-timeout"), time.Minute)
 
-	v.SetEnvPrefix("KPGO")
-	v.SetEnvKeyReplacer(strings.NewReplacer("-", "_", ".", "_"))
-	v.AutomaticEnv()
-
-	if err := v.ReadInConfig(); err != nil {
-		var notFound viper.ConfigFileNotFoundError
-		if !errors.As(err, &notFound) && !errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("reading configuration: %w", err)
-		}
+	if err := v.load(file); err != nil {
+		return err
 	}
 
 	// Only the global flags become configuration keys of their own. A
 	// command's own flags are bound under a prefix by whoever reads them, so
 	// that a flag named after a configuration section — --generate alongside
 	// the generate settings — cannot shadow it.
-	return v.BindPFlags(cmd.Root().PersistentFlags())
+	v.bindFlags(cmd.Root().PersistentFlags())
+	return nil
 }
+
+const configFileName = "config.json"
 
 func configDir() (string, error) {
 	dir, err := os.UserConfigDir()

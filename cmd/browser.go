@@ -11,12 +11,11 @@ import (
 
 	"github.com/jim/kpgo/browser"
 	"github.com/spf13/cobra"
-	"github.com/spf13/viper"
 )
 
 const prefixBrowser = "browser"
 
-func newBrowserCmd(v *viper.Viper) *cobra.Command {
+func newBrowserCmd(v *settings) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "browser",
 		Short:   "Set up the KeePassXC browser extension to use kpgo",
@@ -39,7 +38,7 @@ built in. The two cannot serve it at the same time.`,
 	return cmd
 }
 
-func newBrowserInstallCmd(v *viper.Viper) *cobra.Command {
+func newBrowserInstallCmd(v *settings) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "install [browser...]",
 		Short: "Tell a browser how to reach kpgo",
@@ -132,7 +131,7 @@ func windowsRegistryPath(b browser.Browser) string {
 	}
 }
 
-func newBrowserUninstallCmd(v *viper.Viper) *cobra.Command {
+func newBrowserUninstallCmd(v *settings) *cobra.Command {
 	return &cobra.Command{
 		Use:   "uninstall [browser...]",
 		Short: "Remove the manifest that points a browser at kpgo",
@@ -172,7 +171,7 @@ func newBrowserUninstallCmd(v *viper.Viper) *cobra.Command {
 	}
 }
 
-func newBrowserStatusCmd(v *viper.Viper) *cobra.Command {
+func newBrowserStatusCmd(v *settings) *cobra.Command {
 	return &cobra.Command{
 		Use:   "status",
 		Short: "Show which browsers are set up",
@@ -264,7 +263,7 @@ func browserKeyList() []string {
 	return out
 }
 
-func newProxyCmd(v *viper.Viper) *cobra.Command {
+func newProxyCmd(v *settings) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "proxy",
 		Short: "Relay between a browser and the running agent",

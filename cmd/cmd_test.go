@@ -517,8 +517,8 @@ func TestConfigCommand(t *testing.T) {
 func TestConfigShowsTheFileInUse(t *testing.T) {
 	isolate(t)
 	dir := t.TempDir()
-	path := filepath.Join(dir, "config.yaml")
-	if err := os.WriteFile(path, []byte("backup-count: 3\n"), 0o600); err != nil {
+	path := filepath.Join(dir, "config.json")
+	if err := os.WriteFile(path, []byte(`{"backup-count": 3}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -635,7 +635,7 @@ func TestConfigExample(t *testing.T) {
 	if err != nil {
 		t.Fatalf("config --example = %v", err)
 	}
-	for _, want := range []string{"database:", "backup-count:", "generate:", "agent:"} {
+	for _, want := range []string{`"database"`, `"backup-count"`, `"generate"`, `"agent"`} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the example is missing %q:\n%s", want, out)
 		}
@@ -643,7 +643,7 @@ func TestConfigExample(t *testing.T) {
 
 	// It has to be a configuration file kpgo actually reads.
 	isolate(t)
-	path := filepath.Join(t.TempDir(), "config.yaml")
+	path := filepath.Join(t.TempDir(), "config.json")
 	if err := os.WriteFile(path, []byte(out), 0o600); err != nil {
 		t.Fatal(err)
 	}

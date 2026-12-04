@@ -8,10 +8,9 @@ import (
 	"github.com/jim/kpgo/kdbx"
 
 	"github.com/spf13/cobra"
-	"github.com/spf13/viper"
 )
 
-func newHistoryCmd(v *viper.Viper) *cobra.Command {
+func newHistoryCmd(v *settings) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "history",
 		Short:   "Work with previous versions of an entry",
@@ -26,7 +25,7 @@ func newHistoryCmd(v *viper.Viper) *cobra.Command {
 	return cmd
 }
 
-func newHistoryListCmd(v *viper.Viper) *cobra.Command {
+func newHistoryListCmd(v *settings) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "ls <entry>",
 		Aliases: []string{"list"},
@@ -66,7 +65,7 @@ func newHistoryListCmd(v *viper.Viper) *cobra.Command {
 	return cmd
 }
 
-func newHistoryShowCmd(v *viper.Viper) *cobra.Command {
+func newHistoryShowCmd(v *settings) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "show <entry> [index]",
 		Short: "Show a previous version of an entry",
@@ -99,7 +98,7 @@ Version numbers are the ones "kpgo history ls" prints.`,
 	return cmd
 }
 
-func newHistoryRestoreCmd(v *viper.Viper) *cobra.Command {
+func newHistoryRestoreCmd(v *settings) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "restore <entry> [index]",
 		Short: "Restore a previous version of an entry",
@@ -138,7 +137,7 @@ itself be undone. Version numbers are the ones "kpgo history ls" prints.`,
 	return cmd
 }
 
-func newHistoryClearCmd(v *viper.Viper) *cobra.Command {
+func newHistoryClearCmd(v *settings) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "clear <entry>",
 		Short: "Remove an entry's previous versions",

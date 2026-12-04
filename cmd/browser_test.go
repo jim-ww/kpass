@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -108,21 +109,16 @@ func TestBrowserInstallNamed(t *testing.T) {
 func TestBrowserEndToEnd(t *testing.T) {
 	dir := t.TempDir()
 	db := writable(t)
-	config := filepath.Join(dir, "config.yaml")
+	config := filepath.Join(dir, "config.json")
 
 	agentSocket := filepath.Join(dir, "agent.sock")
 	browserSocket := filepath.Join(dir, "browser.sock")
 
-	content := strings.Join([]string{
-		"database: " + db,
-		"agent:",
-		"  socket: " + agentSocket,
-		"  timeout: 1h",
-		"browser:",
-		"  enabled: true",
-		"  socket: " + browserSocket,
-		"",
-	}, "\n")
+	content := fmt.Sprintf(`{
+  "database": %q,
+  "agent": {"socket": %q, "timeout": "1h"},
+  "browser": {"enabled": true, "socket": %q}
+}`, db, agentSocket, browserSocket)
 	if err := os.WriteFile(config, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}

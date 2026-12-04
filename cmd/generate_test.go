@@ -218,8 +218,8 @@ func TestGeneratorDefaultsFromConfig(t *testing.T) {
 	isolate(t)
 
 	dir := t.TempDir()
-	config := filepath.Join(dir, "config.yaml")
-	if err := os.WriteFile(config, []byte("generate:\n  length: 33\ndiceware:\n  words: 3\n"), 0o600); err != nil {
+	config := filepath.Join(dir, "config.json")
+	if err := os.WriteFile(config, []byte(`{"generate": {"length": 33}, "diceware": {"words": 3}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
