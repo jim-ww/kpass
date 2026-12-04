@@ -64,7 +64,7 @@ after it: `KPGO_DATABASE`, `KPGO_KEY_FILE`, `KPGO_BACKUP_COUNT`, and so on.
 | Reading | `ls`, `show`, `search`, `info`, `otp`, `clip`, `attachment`, `export` |
 | Writing | `add`, `edit`, `rm`, `mv`, `mkdir`, `rmdir`, `history`, `trash`, `import`, `merge`, `db`, `keyfile` |
 | Passwords | `generate`, `diceware`, `estimate` |
-| Elsewhere | `agent`, `browser`, `type`, `config` |
+| Elsewhere | `agent`, `browser`, `config` |
 
 Some things worth knowing about:
 
@@ -148,25 +148,6 @@ exiting zero:
   }
 }
 ```
-
-## Auto-type
-
-`kpgo type` types an entry into whatever window has focus, the way KeePassXC's
-auto-type does. Bind it to a hotkey, or drive it from a launcher.
-
-```sh
-kpgo type Work/Example                       # {USERNAME}{TAB}{PASSWORD}{ENTER}
-kpgo type Work/Example --sequence "{TOTP}{ENTER}"
-kpgo type Work/Example --dry-run             # shows what would be typed, password hidden
-```
-
-An entry can carry its own sequence in an `AutoTypeSequence` field. The
-placeholders are KeePassXC's: `{USERNAME}`, `{PASSWORD}`, `{URL}`, `{TITLE}`,
-`{NOTES}`, `{TOTP}`, `{S:Field}`, key presses such as `{TAB}` and `{ENTER}`, and
-`{DELAY 500}`.
-
-It drives whichever typing tool the session has — `wtype` or `dotool` on
-Wayland, `xdotool` on X11, `osascript` on macOS — rather than linking one.
 
 ## Shell completion
 

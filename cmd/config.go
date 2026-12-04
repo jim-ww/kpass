@@ -37,7 +37,6 @@ Settings worth knowing about:
   browser.approve-command run to confirm each browser request; it gets
                           KPGO_REQUEST, KPGO_BROWSER and KPGO_URL in its
                           environment and approves by exiting zero
-  autotype.sequence       what auto-type types
 
 Run kpgo config --example for a file to start from.`,
 		GroupID: groupSetup,
@@ -102,9 +101,6 @@ const exampleConfig = `{
   },
   "browser": {
     "enabled": false
-  },
-  "autotype": {
-    "sequence": "{USERNAME}{TAB}{PASSWORD}{ENTER}"
   }
 }
 `
