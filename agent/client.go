@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net"
 
-	"github.com/jim/kpgo/kdbx"
 	"sync"
 	"time"
 )
@@ -140,34 +139,4 @@ func (c *Client) Derived(path string, fingerprint []byte) ([]byte, bool) {
 // have to compute it again.
 func (c *Client) PutDerived(path string, fingerprint, key []byte) {
 	c.do(Request{Op: OpCache, Path: path, Fingerprint: fingerprint, Key: key})
-}
-
-// Fidelity returns a remembered round-trip check for a file's exact contents.
-func (c *Client) Fidelity(path string, sum [32]byte) (kdbx.Fidelity, bool) {
-	resp, err := c.do(Request{Op: OpFidelityGet, Path: path, Sum: sum[:]})
-	if err != nil || !resp.Found {
-		return kdbx.Fidelity{}, false
-	}
-
-	var stored storedFidelity
-	if err := json.Unmarshal(resp.Fidelity, &stored); err != nil || stored.Version != kdbx.FidelityVersion {
-		return kdbx.Fidelity{}, false
-	}
-	return stored.Result, true
-}
-
-// PutFidelity hands a round-trip check result to the agent.
-func (c *Client) PutFidelity(path string, sum [32]byte, f kdbx.Fidelity) {
-	encoded, err := json.Marshal(storedFidelity{Version: kdbx.FidelityVersion, Result: f})
-	if err != nil {
-		return
-	}
-	c.do(Request{Op: OpFidelityPut, Path: path, Sum: sum[:], Fidelity: encoded})
-}
-
-// storedFidelity is how a check result travels to the agent and back, with the
-// version of the check that produced it so that an upgrade discards it.
-type storedFidelity struct {
-	Version int           `json:"version"`
-	Result  kdbx.Fidelity `json:"result"`
 }

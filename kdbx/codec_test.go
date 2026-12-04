@@ -114,9 +114,6 @@ func fillAndCheck(t *testing.T, db *DB, pass string) {
 	if !strings.HasPrefix(string(content), "-----BEGIN CERTIFICATE-----") {
 		t.Errorf("attachment content = %q", content)
 	}
-	if f := reopened.Fidelity(); f.Lossy() {
-		t.Errorf("a database kpgo wrote is not one it can rewrite:\n%s", f.Summary(10))
-	}
 }
 
 func assertKeePassXCOpens(t *testing.T, path, pass string) {
@@ -430,10 +427,9 @@ func TestKDBX31WritesFormattedTimes(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			xml := string(xmlSection(db.Raw().Content.RawData))
-
 			// A spelled out time contains the date; a binary stamp does not.
-			spelled := strings.Contains(xml, "<CreationTime>"+time.Now().UTC().Format("2006-01-02"))
+			stored := db.doc.path("Root", "Group", "Entry", "Times").get("CreationTime")
+			spelled := strings.HasPrefix(stored, time.Now().UTC().Format("2006-01-02"))
 			if spelled != tt.formatted {
 				t.Errorf("KDBX %s writes spelled out times = %v, want %v", tt.version, spelled, tt.formatted)
 			}
@@ -472,90 +468,6 @@ func TestExpirySurvivesASave(t *testing.T) {
 	}
 	if !got.Equal(at) {
 		t.Errorf("expiry = %v, want %v", got, at)
-	}
-}
-
-// countingCache stands in for the agent's memory of round-trip checks.
-type countingCache struct {
-	results map[[32]byte]Fidelity
-	hits    int
-	puts    int
-}
-
-func (c *countingCache) Fidelity(path string, sum [32]byte) (Fidelity, bool) {
-	f, ok := c.results[sum]
-	if ok {
-		c.hits++
-	}
-	return f, ok
-}
-
-func (c *countingCache) PutFidelity(path string, sum [32]byte, f Fidelity) {
-	if c.results == nil {
-		c.results = map[[32]byte]Fidelity{}
-	}
-	c.results[sum] = f
-	c.puts++
-}
-
-// TestFidelityIsRemembered covers the reason a large database opens quickly the
-// second time: the check is a pure function of the file's bytes.
-func TestFidelityIsRemembered(t *testing.T) {
-	cache := &countingCache{}
-
-	first, err := Open(fixture, creds(), WithFidelityCache(cache))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if cache.puts != 1 || cache.hits != 0 {
-		t.Fatalf("first open: %d puts, %d hits, want one put", cache.puts, cache.hits)
-	}
-
-	second, err := Open(fixture, creds(), WithFidelityCache(cache))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if cache.hits != 1 {
-		t.Errorf("the second open did not use the remembered result (%d hits)", cache.hits)
-	}
-	if len(first.Fidelity().Differences) != len(second.Fidelity().Differences) {
-		t.Error("the remembered result differs from the computed one")
-	}
-}
-
-// TestFidelityIsNotRememberedAcrossAChange is the other half: a file that has
-// changed is checked again, because the old answer was about other bytes.
-func TestFidelityIsNotRememberedAcrossAChange(t *testing.T) {
-	cache := &countingCache{}
-
-	db := openFixture(t)
-	if err := db.Save(); err != nil {
-		t.Fatal(err)
-	}
-
-	if _, err := Open(db.Path(), creds(), WithFidelityCache(cache)); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Open(db.Path(), creds(), WithFidelityCache(cache)); err != nil {
-		t.Fatal(err)
-	}
-	if cache.hits != 1 {
-		t.Fatalf("hits = %d, want the second open to reuse the first", cache.hits)
-	}
-
-	// Writing changes every seed in the file, so the bytes are new.
-	again, err := Open(db.Path(), creds())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := again.Save(); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Open(db.Path(), creds(), WithFidelityCache(cache)); err != nil {
-		t.Fatal(err)
-	}
-	if cache.puts != 2 {
-		t.Errorf("puts = %d, want the changed file to be checked again", cache.puts)
 	}
 }
 

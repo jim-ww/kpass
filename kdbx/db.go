@@ -4,24 +4,17 @@
 package kdbx
 
 import (
-	"bytes"
 	"crypto/sha256"
-	"encoding/xml"
 	"errors"
 	"fmt"
 	"os"
-
-	"github.com/tobischo/gokeepasslib/v3"
+	"time"
 )
 
 var (
 	// ErrWrongCredentials is returned when the passphrase or key file does not
 	// open the database.
 	ErrWrongCredentials = errors.New("wrong passphrase or key file")
-
-	// ErrLossy is returned by Save when re-encoding the database would drop
-	// data the file currently contains. See DB.Fidelity for the details.
-	ErrLossy = errors.New("saving would lose data present in the file")
 
 	// ErrModifiedOnDisk is returned by Save when the file changed since it was
 	// opened, so writing would discard someone else's changes.
@@ -53,8 +46,11 @@ func (s fileState) equal(o fileState) bool {
 	return s.size == o.size && s.sum == o.sum
 }
 
-// DB is an open KeePass database. It is not safe for concurrent use; the daemon
-// owns exactly one and serialises access to it.
+// DB is an open KeePass database. It is not safe for concurrent use.
+//
+// The database is held as the XML tree it decrypts into, protected values in
+// plaintext, so that nothing in the file is lost for want of a field to put it
+// in. Groups and entries are handles onto that tree.
 type DB struct {
 	path string
 	// keys holds the composite key rather than the passphrase, so the
@@ -62,10 +58,10 @@ type DB struct {
 	// still work, and remembers derived keys so the slow key derivation is not
 	// repeated for the same file.
 	keys     *keyring
-	raw      *gokeepasslib.Database
 	header   *header
 	opened   fileState
-	fidelity Fidelity
+	doc      *node
+	binaries []binaryData
 }
 
 // Open reads and decrypts the database at path.
@@ -73,15 +69,6 @@ func Open(path string, creds Credentials, opts ...OpenOption) (*DB, error) {
 	var cfg openConfig
 	for _, opt := range opts {
 		opt(&cfg)
-	}
-
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, fmt.Errorf("reading %s: %w", path, err)
-	}
-	info, err := os.Stat(path)
-	if err != nil {
-		return nil, fmt.Errorf("stating %s: %w", path, err)
 	}
 
 	// A key store that already holds this database's composite key makes the
@@ -92,58 +79,20 @@ func Open(path string, creds Credentials, opts ...OpenOption) (*DB, error) {
 		composite, _ = cfg.keys.Composite(path)
 	}
 	if composite == nil {
+		var err error
 		if composite, err = creds.composite(); err != nil {
 			return nil, err
 		}
 	}
 
-	keys := &keyring{path: path, composite: composite, keys: cfg.keys}
-	raw, h, err := decodeFile(data, keys)
+	db, err := openWith(path, &keyring{path: path, composite: composite, keys: cfg.keys})
 	if err != nil {
-		if errors.Is(err, ErrWrongCredentials) {
-			return nil, err
-		}
-		return nil, fmt.Errorf("reading %s: %w", path, err)
+		return nil, err
 	}
-
-	sum := sha256.Sum256(data)
-
-	// The fidelity check has to run before the protected values are unlocked:
-	// unlocking rewrites them, and the comparison is only meaningful against
-	// the document exactly as it was decrypted.
-	fidelity, cached := cachedFidelity(cfg.fidelity, path, sum)
-	if !cached {
-		if fidelity, err = checkFidelity(raw); err != nil {
-			return nil, fmt.Errorf("checking %s for round-trip fidelity: %w", path, err)
-		}
-		if cfg.fidelity != nil {
-			cfg.fidelity.PutFidelity(path, sum, fidelity)
-		}
-	}
-
-	if err := raw.UnlockProtectedEntries(); err != nil {
-		return nil, fmt.Errorf("decrypting protected values: %w", err)
-	}
-
 	if cfg.keys != nil {
 		cfg.keys.PutComposite(path, composite)
 	}
-
-	return &DB{
-		path:     path,
-		keys:     keys,
-		raw:      raw,
-		header:   h,
-		opened:   fileState{size: info.Size(), sum: sum},
-		fidelity: fidelity,
-	}, nil
-}
-
-func cachedFidelity(cache FidelityCache, path string, sum [32]byte) (Fidelity, bool) {
-	if cache == nil {
-		return Fidelity{}, false
-	}
-	return cache.Fidelity(path, sum)
+	return db, nil
 }
 
 // OpenWithSameCredentials opens another database with the credentials this one
@@ -151,53 +100,39 @@ func cachedFidelity(cache FidelityCache, path string, sum [32]byte) (Fidelity, b
 // does not have to ask for the same passphrase twice, and so that passphrase
 // does not have to be kept around to make that possible.
 func (db *DB) OpenWithSameCredentials(path string) (*DB, error) {
+	other, err := openWith(path, &keyring{path: path, composite: db.keys.composite, keys: db.keys.keys})
+	if errors.Is(err, ErrWrongCredentials) {
+		return nil, fmt.Errorf("%s does not open with this database's credentials", path)
+	}
+	return other, err
+}
+
+func openWith(path string, keys *keyring) (*DB, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("reading %s: %w", path, err)
 	}
-	info, err := os.Stat(path)
-	if err != nil {
-		return nil, fmt.Errorf("stating %s: %w", path, err)
-	}
-
-	keys := &keyring{path: path, composite: db.keys.composite, keys: db.keys.keys}
-	raw, h, err := decodeFile(data, keys)
+	c, h, err := decodeFile(data, keys)
 	if err != nil {
 		if errors.Is(err, ErrWrongCredentials) {
-			return nil, fmt.Errorf("%s does not open with this database's credentials", path)
+			return nil, err
 		}
 		return nil, fmt.Errorf("reading %s: %w", path, err)
 	}
-
-	fidelity, err := checkFidelity(raw)
-	if err != nil {
-		return nil, fmt.Errorf("checking %s for round-trip fidelity: %w", path, err)
-	}
-	if err := raw.UnlockProtectedEntries(); err != nil {
-		return nil, fmt.Errorf("decrypting protected values: %w", err)
-	}
-
 	return &DB{
 		path:     path,
 		keys:     keys,
-		raw:      raw,
 		header:   h,
-		opened:   fileState{size: info.Size(), sum: sha256.Sum256(data)},
-		fidelity: fidelity,
+		opened:   fileState{size: int64(len(data)), sum: sha256.Sum256(data)},
+		doc:      c.doc,
+		binaries: c.binaries,
 	}, nil
 }
 
 // Path returns the file the database was opened from.
 func (db *DB) Path() string { return db.path }
 
-// Fidelity reports what a save would do to the parts of the file this program
-// does not model. A database whose fidelity is Lossy is safe to read but is
-// refused for writing unless the caller passes AllowLossy.
-func (db *DB) Fidelity() Fidelity { return db.fidelity }
-
-// Raw exposes the underlying gokeepasslib database. It is the escape hatch for
-// operations this package has not yet grown a method for.
-func (db *DB) Raw() *gokeepasslib.Database { return db.raw }
+func (db *DB) meta() *node { return db.doc.ensure("Meta") }
 
 // Version returns the KDBX format version of the file, e.g. "4.1".
 func (db *DB) Version() string { return db.header.version() }
@@ -222,44 +157,36 @@ func (db *DB) KDF() (KDF, string) {
 		plural(int(p.iterations), "iteration"), p.memory/(1024*1024), plural(int(p.parallelism), "thread"))
 }
 
-// checkFidelity re-encodes the parsed model and compares it against the XML
-// that was actually in the file.
-func checkFidelity(raw *gokeepasslib.Database) (Fidelity, error) {
-	original, err := parseXML(xmlSection(raw.Content.RawData))
-	if err != nil {
-		return Fidelity{}, fmt.Errorf("parsing stored XML: %w", err)
+// CustomData returns a value from the database's own key/value settings, where
+// other programs such as the browser extension keep theirs.
+func (db *DB) CustomData(key string) (string, bool) {
+	for _, item := range db.meta().child("CustomData").all("Item") {
+		if item.get("Key") == key {
+			return item.get("Value"), true
+		}
 	}
-
-	encoded, err := contentXML(raw)
-	if err != nil {
-		return Fidelity{}, err
-	}
-	reencoded, err := parseXML(encoded)
-	if err != nil {
-		return Fidelity{}, fmt.Errorf("parsing re-encoded XML: %w", err)
-	}
-
-	return Fidelity{Differences: compare(original, reencoded)}, nil
+	return "", false
 }
 
-// contentXML marshals the database content the same way the encoder does, so
-// the result can be compared against what a file holds.
-func contentXML(raw *gokeepasslib.Database) ([]byte, error) {
-	out, err := xml.MarshalIndent(raw.Content, "", "\t")
-	if err != nil {
-		return nil, fmt.Errorf("marshalling database content: %w", err)
+// SetCustomData sets one of the database's own key/value settings.
+func (db *DB) SetCustomData(key, value string) {
+	list := db.meta().ensure("CustomData")
+	for _, item := range list.all("Item") {
+		if item.get("Key") == key {
+			item.set("Value", value)
+			item.set("LastModificationTime", db.timeText(now()))
+			return
+		}
 	}
-	return out, nil
+	item := newNode("Item", "")
+	item.set("Key", key)
+	item.set("Value", value)
+	item.set("LastModificationTime", db.timeText(now()))
+	list.children = append(list.children, item)
 }
 
-// xmlSection trims the KDBX 4 inner header that precedes the XML document in
-// decrypted content.
-func xmlSection(raw []byte) []byte {
-	if i := bytes.Index(raw, []byte("<?xml")); i > 0 {
-		return raw[i:]
-	}
-	return raw
-}
+// timeText writes a time the way this database stores them.
+func (db *DB) timeText(t time.Time) string { return formatTime(t, db.header.isKDBX4()) }
 
 // plural renders a count with its unit, in the right number.
 func plural(n int, unit string) string {

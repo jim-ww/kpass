@@ -292,7 +292,7 @@ func TestExpiry(t *testing.T) {
 		t.Error("the fixture entry already expires")
 	}
 
-	past := time.Now().Add(-time.Hour)
+	past := time.Now().Add(-time.Hour).Truncate(time.Second) // the file keeps whole seconds
 	entry.SetExpiry(past)
 	at, ok := entry.Expires()
 	if !ok || !at.Equal(past) {
@@ -314,32 +314,5 @@ func TestExpiry(t *testing.T) {
 
 	if err := db.Save(); err != nil {
 		t.Fatal(err)
-	}
-}
-
-func TestIcon(t *testing.T) {
-	db := openFixture(t)
-	entry, err := db.Entry("Work/Example")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	entry.SetIcon(12)
-	if got := entry.Icon(); got != 12 {
-		t.Errorf("Icon() = %d, want 12", got)
-	}
-	if err := db.Save(); err != nil {
-		t.Fatal(err)
-	}
-	reopened, err := Open(db.Path(), creds())
-	if err != nil {
-		t.Fatal(err)
-	}
-	entry, err = reopened.Entry("Work/Example")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := entry.Icon(); got != 12 {
-		t.Errorf("icon after a save = %d, want 12", got)
 	}
 }

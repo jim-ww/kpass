@@ -6,8 +6,6 @@ import (
 	"iter"
 	"slices"
 	"strings"
-
-	"github.com/tobischo/gokeepasslib/v3"
 )
 
 // ErrNotFound is returned when a path or name does not name anything in the
@@ -18,37 +16,39 @@ var ErrNotFound = errors.New("not found")
 // matching the paths KeePassXC prints and accepts.
 const PathSeparator = "/"
 
-// Group is a handle to a group in an open database.
-//
-// Handles hold pointers into the database and stay valid for reads and field
-// edits. Adding or removing a group or entry may invalidate handles obtained
-// before it, so a caller that restructures the tree should look up again
-// afterwards rather than reuse a handle across the change.
+// Group is a handle to a group in an open database. It stays valid as the tree
+// changes around it, until the group itself is deleted.
 type Group struct {
 	db     *DB
-	raw    *gokeepasslib.Group
+	n      *node
 	parent *Group
 }
 
-// Entry is a handle to an entry in an open database. The same invalidation rule
-// as for Group applies.
+// Entry is a handle to an entry in an open database, valid until the entry is
+// deleted.
 type Entry struct {
 	db    *DB
-	raw   *gokeepasslib.Entry
+	n     *node
 	group *Group
 }
 
 // Root returns the database's root group. Its own name is not part of any path.
 func (db *DB) Root() (*Group, error) {
-	groups := db.raw.Content.Root.Groups
-	if len(groups) == 0 {
+	n := db.doc.path("Root", "Group")
+	if n == nil {
 		return nil, fmt.Errorf("database has no root group")
 	}
-	return &Group{db: db, raw: &groups[0]}, nil
+	return &Group{db: db, n: n}, nil
 }
 
 // Name returns the group's own name.
-func (g *Group) Name() string { return g.raw.Name }
+func (g *Group) Name() string { return g.n.get("Name") }
+
+// UUID returns the group's stable identifier.
+func (g *Group) UUID() UUID { return parseUUID(g.n.get("UUID")) }
+
+// Notes returns the group's notes.
+func (g *Group) Notes() string { return g.n.get("Notes") }
 
 // Path returns the group's slash-separated path relative to the root group,
 // which is "" for the root itself.
@@ -56,17 +56,14 @@ func (g *Group) Path() string {
 	if g.parent == nil {
 		return ""
 	}
-	return join(g.parent.Path(), g.raw.Name)
+	return join(g.parent.Path(), g.Name())
 }
-
-// Raw exposes the underlying group.
-func (g *Group) Raw() *gokeepasslib.Group { return g.raw }
 
 // Groups iterates the group's direct children.
 func (g *Group) Groups() iter.Seq[*Group] {
 	return func(yield func(*Group) bool) {
-		for i := range g.raw.Groups {
-			if !yield(&Group{db: g.db, raw: &g.raw.Groups[i], parent: g}) {
+		for _, n := range g.n.all("Group") {
+			if !yield(&Group{db: g.db, n: n, parent: g}) {
 				return
 			}
 		}
@@ -76,8 +73,8 @@ func (g *Group) Groups() iter.Seq[*Group] {
 // Entries iterates the entries directly in the group.
 func (g *Group) Entries() iter.Seq[*Entry] {
 	return func(yield func(*Entry) bool) {
-		for i := range g.raw.Entries {
-			if !yield(&Entry{db: g.db, raw: &g.raw.Entries[i], group: g}) {
+		for _, n := range g.n.all("Entry") {
+			if !yield(&Entry{db: g.db, n: n, group: g}) {
 				return
 			}
 		}
@@ -136,7 +133,7 @@ func (db *DB) Group(path string) (*Group, error) {
 
 func (g *Group) child(name string) (*Group, bool) {
 	for child := range g.Groups() {
-		if child.raw.Name == name {
+		if child.Name() == name {
 			return child, true
 		}
 	}

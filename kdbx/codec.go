@@ -4,20 +4,22 @@ import (
 	"bytes"
 	"compress/gzip"
 	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/base64"
 	"encoding/binary"
-	"encoding/xml"
 	"fmt"
 	"io"
 	"slices"
+	"strconv"
 
-	"github.com/tobischo/gokeepasslib/v3"
-	w "github.com/tobischo/gokeepasslib/v3/wrappers"
+	"golang.org/x/crypto/chacha20"
+	"golang.org/x/crypto/salsa20"
 )
 
 // xmlDeclaration is the prologue KeePass writes before the database XML.
-var xmlDeclaration = []byte(`<?xml version="1.0" encoding="utf-8" standalone="yes"?>` + "\n")
+const xmlDeclaration = `<?xml version="1.0" encoding="utf-8" standalone="yes"?>` + "\n"
 
 // Inner header field identifiers, used by KDBX 4 to carry the protected value
 // stream key and the attachments.
@@ -28,26 +30,33 @@ const (
 	innerHeaderBinary byte = 0x03
 )
 
-// decodeFile decrypts a KDBX file into the in-memory model.
-//
-// This is kpgo's own implementation rather than the one that comes with
-// gokeepasslib, which supports only the Argon2d variant of the key derivation
-// function and so cannot open a database KeePassXC created with Argon2id.
-func decodeFile(data []byte, k *keyring) (*gokeepasslib.Database, *header, error) {
+// binaryData is one attachment's content. It is kept once per database and
+// referred to by its index.
+type binaryData struct {
+	data      []byte
+	protected bool
+}
+
+// content is what a file decrypts into.
+type content struct {
+	doc      *node // the KeePassFile element, protected values in plaintext
+	binaries []binaryData
+}
+
+// decodeFile decrypts a KDBX file.
+func decodeFile(data []byte, k *keyring) (*content, *header, error) {
 	h, headerLen, err := readHeader(data)
 	if err != nil {
 		return nil, nil, err
 	}
-
 	body := data[headerLen:]
 	var payload []byte
 
+	derived, err := k.derive(h)
+	if err != nil {
+		return nil, nil, err
+	}
 	if h.isKDBX4() {
-		derived, err := k.derive(h)
-		if err != nil {
-			return nil, nil, err
-		}
-
 		r := &reader{data: body}
 		storedHash, err := r.take(sha256.Size)
 		if err != nil {
@@ -56,7 +65,6 @@ func decodeFile(data []byte, k *keyring) (*gokeepasslib.Database, *header, error
 		if sum := sha256.Sum256(h.raw); !bytes.Equal(storedHash, sum[:]) {
 			return nil, nil, fmt.Errorf("the file header is damaged: it does not match its own hash")
 		}
-
 		storedMAC, err := r.take(sha256.Size)
 		if err != nil {
 			return nil, nil, fmt.Errorf("reading the header authentication code: %w", err)
@@ -65,7 +73,6 @@ func decodeFile(data []byte, k *keyring) (*gokeepasslib.Database, *header, error
 		if !hmac.Equal(storedMAC, headerHMAC(base, h.raw)) {
 			return nil, nil, ErrWrongCredentials
 		}
-
 		blocks, err := joinHMACBlocks(base, body[r.pos:])
 		if err != nil {
 			return nil, nil, err
@@ -74,10 +81,6 @@ func decodeFile(data []byte, k *keyring) (*gokeepasslib.Database, *header, error
 			return nil, nil, err
 		}
 	} else {
-		derived, err := k.derive(h)
-		if err != nil {
-			return nil, nil, err
-		}
 		decrypted, err := decryptPayload(h, masterKey(h.masterSeed, derived), body)
 		if err != nil {
 			// A wrong key turns the payload into noise, and noise almost never
@@ -98,179 +101,299 @@ func decodeFile(data []byte, k *keyring) (*gokeepasslib.Database, *header, error
 		}
 	}
 
-	raw := &gokeepasslib.Database{
-		Options: gokeepasslib.NewOptions(),
-		Header:  bridgeHeader(h),
-		Hashes:  &gokeepasslib.DBHashes{},
-		Content: &gokeepasslib.DBContent{},
-	}
-
-	rest := payload
+	c := &content{}
+	streamID, streamKey := h.innerStreamID, h.protectedStreamKey
 	if h.isKDBX4() {
-		inner, consumed, err := readInnerHeader(payload)
-		if err != nil {
+		var consumed int
+		if streamID, streamKey, c.binaries, consumed, err = readInnerHeader(payload); err != nil {
 			return nil, nil, err
 		}
-		raw.Content.InnerHeader = inner
-		raw.Header.FileHeaders.InnerRandomStreamID = inner.InnerRandomStreamID
-		raw.Header.FileHeaders.ProtectedStreamKey = inner.InnerRandomStreamKey
-		rest = payload[consumed:]
+		payload = payload[consumed:]
 	}
 
-	raw.Content.RawData = payload
-	if err := xml.Unmarshal(rest, raw.Content); err != nil {
-		return nil, nil, fmt.Errorf("parsing the database XML: %w", err)
+	if c.doc, err = parseXML(payload); err != nil {
+		return nil, nil, fmt.Errorf("reading the database: %w", err)
 	}
-	return raw, h, nil
+	if c.doc.name != "KeePassFile" || c.doc.child("Root") == nil {
+		return nil, nil, fmt.Errorf("reading the database: not a KeePass document")
+	}
+	if err := unprotect(c.doc, streamID, streamKey); err != nil {
+		return nil, nil, err
+	}
+	if !h.isKDBX4() {
+		if c.binaries, err = takeXMLBinaries(c.doc); err != nil {
+			return nil, nil, err
+		}
+	}
+	return c, h, nil
 }
 
-// encodeFile renders the in-memory model back into a KDBX file.
-//
-// The caller is responsible for having locked the protected values first: the
-// order they are locked in has to match the order they appear in the XML, and
-// that is the caller's business because it also has to be able to unlock them
-// again afterwards.
-func encodeFile(raw *gokeepasslib.Database, h *header, k *keyring) ([]byte, []byte, error) {
+// encodeFile renders content as a KDBX file with header h. It changes the tree
+// only in ways that read the same: times spelled the way the version spells
+// them, and the header hash KDBX 3.1 keeps in the metadata.
+func encodeFile(c *content, h *header, k *keyring) ([]byte, error) {
 	derived, err := k.derive(h)
 	if err != nil {
-		return nil, nil, err
-	}
-	if h.isKDBX4() {
-		raw.Content.Meta.HeaderHash = ""
+		return nil, err
 	}
 
+	kdbx4 := h.isKDBX4()
+	respellTimes(c.doc, kdbx4)
+	meta := c.doc.ensure("Meta")
 	rawHeader := h.marshal()
-	if !h.isKDBX4() {
+	if kdbx4 {
+		if hash := meta.child("HeaderHash"); hash != nil {
+			meta.remove(hash)
+		}
+	} else {
 		sum := sha256.Sum256(rawHeader)
-		raw.Content.Meta.HeaderHash = base64.StdEncoding.EncodeToString(sum[:])
+		meta.set("HeaderHash", base64.StdEncoding.EncodeToString(sum[:]))
+		// KDBX 3.1 carries attachments inside the XML, for the length of the
+		// write only: in memory they live in one list whatever the version.
+		binaries := xmlBinaries(c.binaries)
+		meta.insert(binaries, "CustomData")
+		defer meta.remove(binaries)
 	}
 
-	content, err := contentXML(raw)
+	streamID, streamKey := h.innerStreamID, h.protectedStreamKey
+	if kdbx4 {
+		streamID, streamKey = innerStreamChaCha20, make([]byte, 64)
+		if _, err := rand.Read(streamKey); err != nil {
+			return nil, fmt.Errorf("generating the protected value key: %w", err)
+		}
+	}
+	protected, err := protect(c.doc, streamID, streamKey)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	payload := slices.Concat(xmlDeclaration, content)
 
-	if h.isKDBX4() {
-		ensureInnerHeader(raw)
-		payload = append(writeInnerHeader(raw.Content.InnerHeader), payload...)
+	var xmlDoc bytes.Buffer
+	xmlDoc.WriteString(xmlDeclaration)
+	c.doc.write(&xmlDoc, 0, func(n *node) (string, bool) {
+		v, ok := protected[n]
+		return v, ok
+	})
+
+	payload := xmlDoc.Bytes()
+	if kdbx4 {
+		payload = append(writeInnerHeader(streamID, streamKey, c.binaries), payload...)
 	}
 	if h.compression == compressionGzip {
 		if payload, err = gzipBytes(payload); err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 	}
 
 	out := slices.Clone(rawHeader)
-	if h.isKDBX4() {
+	if kdbx4 {
 		sum := sha256.Sum256(rawHeader)
 		base := hmacBaseKey(h.masterSeed, derived)
-
 		out = append(out, sum[:]...)
 		out = append(out, headerHMAC(base, rawHeader)...)
-
 		encrypted, err := encryptPayload(h, masterKey(h.masterSeed, derived), payload)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		out = append(out, splitHMACBlocks(base, encrypted)...)
 	} else {
 		blocks := slices.Concat(h.streamStartBytes, splitHashedBlocks(payload))
 		encrypted, err := encryptPayload(h, masterKey(h.masterSeed, derived), blocks)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		out = append(out, encrypted...)
 	}
-
-	return out, content, nil
+	return out, nil
 }
 
-// bridgeHeader fills in the header structure gokeepasslib's content model
-// consults, so that its protected value handling and binary storage keep
-// working against a file this package decoded itself.
-func bridgeHeader(h *header) *gokeepasslib.DBHeader {
-	fileHeaders := &gokeepasslib.FileHeaders{
-		CipherID:            h.cipherID,
-		CompressionFlags:    h.compression,
-		MasterSeed:          h.masterSeed,
-		TransformSeed:       h.transformSeed,
-		TransformRounds:     h.transformRounds,
-		EncryptionIV:        h.encryptionIV,
-		ProtectedStreamKey:  h.protectedStreamKey,
-		StreamStartBytes:    h.streamStartBytes,
-		InnerRandomStreamID: h.innerStreamID,
-	}
-
-	return &gokeepasslib.DBHeader{
-		Signature: &gokeepasslib.Signature{
-			BaseSignature:      [4]byte(signature1),
-			SecondarySignature: [4]byte(signature2),
-			MinorVersion:       h.minor,
-			MajorVersion:       h.major,
-		},
-		FileHeaders: fileHeaders,
-	}
-}
-
-// ensureInnerHeader makes sure a KDBX 4 database has the inner header its
-// attachments and protected values live in.
-func ensureInnerHeader(raw *gokeepasslib.Database) {
-	if raw.Content.InnerHeader == nil {
-		raw.Content.InnerHeader = &gokeepasslib.InnerHeader{
-			InnerRandomStreamID:  raw.Header.FileHeaders.InnerRandomStreamID,
-			InnerRandomStreamKey: raw.Header.FileHeaders.ProtectedStreamKey,
+// protectedNodes lists the elements whose text is encrypted with the inner
+// stream, in document order, which is the order the stream runs in.
+func protectedNodes(doc *node) []*node {
+	var out []*node
+	doc.walk(func(n *node) {
+		if len(n.children) == 0 && parseBool(n.attr("Protected")) {
+			out = append(out, n)
 		}
-	}
+	})
+	return out
 }
 
-func readInnerHeader(payload []byte) (*gokeepasslib.InnerHeader, int, error) {
-	inner := &gokeepasslib.InnerHeader{}
-	r := &reader{data: payload}
+// innerStream XORs data with the keystream protected values are encrypted
+// with.
+func innerStream(id uint32, key []byte, data []byte) error {
+	switch id {
+	case innerStreamChaCha20:
+		sum := sha512.Sum512(key)
+		stream, err := chacha20.NewUnauthenticatedCipher(sum[:32], sum[32:44])
+		if err != nil {
+			return err
+		}
+		stream.XORKeyStream(data, data)
+	case innerStreamSalsa20:
+		sum := sha256.Sum256(key)
+		nonce := []byte{0xE8, 0x30, 0x09, 0x4B, 0x97, 0x20, 0x5D, 0x2A}
+		salsa20.XORKeyStream(data, data, nonce, &sum)
+	default:
+		return fmt.Errorf("unsupported inner stream %d", id)
+	}
+	return nil
+}
 
+// unprotect decrypts every protected value in place. The stream runs across
+// all of them in document order, so they are decrypted as one run.
+func unprotect(doc *node, id uint32, key []byte) error {
+	nodes := protectedNodes(doc)
+	if len(nodes) == 0 {
+		return nil
+	}
+	parts := make([][]byte, len(nodes))
+	for i, n := range nodes {
+		raw, err := base64.StdEncoding.DecodeString(n.text)
+		if err != nil {
+			return fmt.Errorf("reading a protected value: %w", err)
+		}
+		parts[i] = raw
+	}
+	joined := slices.Concat(parts...)
+	if err := innerStream(id, key, joined); err != nil {
+		return err
+	}
+	for i, n := range nodes {
+		n.text = string(joined[:len(parts[i])])
+		joined = joined[len(parts[i]):]
+	}
+	return nil
+}
+
+// protect encrypts every protected value for writing, without touching the
+// tree, and returns the text to write for each.
+func protect(doc *node, id uint32, key []byte) (map[*node]string, error) {
+	nodes := protectedNodes(doc)
+	out := make(map[*node]string, len(nodes))
+	if len(nodes) == 0 {
+		return out, nil
+	}
+	var joined []byte
+	for _, n := range nodes {
+		joined = append(joined, n.text...)
+	}
+	if err := innerStream(id, key, joined); err != nil {
+		return nil, err
+	}
+	for _, n := range nodes {
+		out[n] = base64.StdEncoding.EncodeToString(joined[:len(n.text)])
+		joined = joined[len(n.text):]
+	}
+	return out, nil
+}
+
+// takeXMLBinaries removes the attachments a KDBX 3.1 document carries in its
+// metadata and returns them, indexed by their identifiers.
+func takeXMLBinaries(doc *node) ([]binaryData, error) {
+	meta := doc.child("Meta")
+	list := meta.child("Binaries")
+	if list == nil {
+		return nil, nil
+	}
+	meta.remove(list)
+
+	var out []binaryData
+	for _, b := range list.all("Binary") {
+		id, err := strconv.Atoi(b.attr("ID"))
+		if err != nil || id < 0 || id > 1<<20 {
+			return nil, fmt.Errorf("an attachment has no usable ID")
+		}
+		data, err := decodeXMLBinary(b)
+		if err != nil {
+			return nil, fmt.Errorf("reading attachment %d: %w", id, err)
+		}
+		for len(out) <= id {
+			out = append(out, binaryData{})
+		}
+		out[id] = binaryData{data: data, protected: parseBool(b.attr("Protected"))}
+	}
+	return out, nil
+}
+
+// decodeXMLBinary reads an attachment as XML carries it: a protected one is
+// raw bytes once the stream is undone, anything else is base64, gzipped when
+// it says so.
+func decodeXMLBinary(b *node) ([]byte, error) {
+	if parseBool(b.attr("Protected")) {
+		return []byte(b.text), nil
+	}
+	data, err := base64.StdEncoding.DecodeString(b.text)
+	if err != nil {
+		return nil, fmt.Errorf("content is not valid base64: %w", err)
+	}
+	if !parseBool(b.attr("Compressed")) {
+		return data, nil
+	}
+	return gunzip(data)
+}
+
+// xmlBinaries renders attachments the way KDBX 3.1 and an XML export carry
+// them.
+func xmlBinaries(binaries []binaryData) *node {
+	list := newNode("Binaries", "")
+	for i, b := range binaries {
+		n := newNode("Binary", "")
+		n.setAttr("ID", strconv.Itoa(i))
+		if b.protected {
+			n.setAttr("Protected", "True")
+			n.text = string(b.data)
+		} else if compressed, err := gzipBytes(b.data); err == nil {
+			n.setAttr("Compressed", "True")
+			n.text = base64.StdEncoding.EncodeToString(compressed)
+		} else {
+			n.text = base64.StdEncoding.EncodeToString(b.data)
+		}
+		list.children = append(list.children, n)
+	}
+	return list
+}
+
+func readInnerHeader(payload []byte) (streamID uint32, streamKey []byte, binaries []binaryData, consumed int, err error) {
+	r := &reader{data: payload}
 	for {
 		id, err := r.byte()
 		if err != nil {
-			return nil, 0, fmt.Errorf("reading the inner header: %w", err)
+			return 0, nil, nil, 0, fmt.Errorf("reading the inner header: %w", err)
 		}
 		size, err := r.uint32()
 		if err != nil {
-			return nil, 0, fmt.Errorf("reading the inner header: %w", err)
+			return 0, nil, nil, 0, fmt.Errorf("reading the inner header: %w", err)
 		}
 		value, err := r.take(int(size))
 		if err != nil {
-			return nil, 0, fmt.Errorf("reading inner header field %d: %w", id, err)
+			return 0, nil, nil, 0, fmt.Errorf("reading inner header field %d: %w", id, err)
 		}
 
 		switch id {
 		case innerHeaderEnd:
-			if inner.InnerRandomStreamID != innerStreamSalsa20 && inner.InnerRandomStreamID != innerStreamChaCha20 {
-				return nil, 0, fmt.Errorf("unsupported inner stream %d", inner.InnerRandomStreamID)
+			if streamID != innerStreamSalsa20 && streamID != innerStreamChaCha20 {
+				return 0, nil, nil, 0, fmt.Errorf("unsupported inner stream %d", streamID)
 			}
-			return inner, r.pos, nil
+			return streamID, streamKey, binaries, r.pos, nil
 		case innerHeaderStream:
 			if len(value) != 4 {
-				return nil, 0, fmt.Errorf("inner stream id is %d bytes, want 4", len(value))
+				return 0, nil, nil, 0, fmt.Errorf("inner stream id is %d bytes, want 4", len(value))
 			}
-			inner.InnerRandomStreamID = binary.LittleEndian.Uint32(value)
+			streamID = binary.LittleEndian.Uint32(value)
 		case innerHeaderKey:
-			inner.InnerRandomStreamKey = slices.Clone(value)
+			streamKey = slices.Clone(value)
 		case innerHeaderBinary:
 			if len(value) == 0 {
-				return nil, 0, fmt.Errorf("an attachment has no protection flag")
+				return 0, nil, nil, 0, fmt.Errorf("an attachment has no protection flag")
 			}
-			inner.Binaries = append(inner.Binaries, gokeepasslib.Binary{
-				ID:               len(inner.Binaries),
-				MemoryProtection: value[0],
-				Content:          slices.Clone(value[1:]),
-			})
+			binaries = append(binaries, binaryData{data: slices.Clone(value[1:]), protected: value[0]&1 != 0})
 		default:
-			return nil, 0, fmt.Errorf("unknown inner header field %d", id)
+			return 0, nil, nil, 0, fmt.Errorf("unknown inner header field %d", id)
 		}
 	}
 }
 
-func writeInnerHeader(inner *gokeepasslib.InnerHeader) []byte {
+func writeInnerHeader(streamID uint32, streamKey []byte, binaries []binaryData) []byte {
 	field := func(out []byte, id byte, value []byte) []byte {
 		out = append(out, id)
 		out = binary.LittleEndian.AppendUint32(out, uint32(len(value)))
@@ -278,10 +401,14 @@ func writeInnerHeader(inner *gokeepasslib.InnerHeader) []byte {
 	}
 
 	var out []byte
-	out = field(out, innerHeaderStream, binary.LittleEndian.AppendUint32(nil, inner.InnerRandomStreamID))
-	out = field(out, innerHeaderKey, inner.InnerRandomStreamKey)
-	for _, binary := range inner.Binaries {
-		out = field(out, innerHeaderBinary, slices.Concat([]byte{binary.MemoryProtection}, binary.Content))
+	out = field(out, innerHeaderStream, binary.LittleEndian.AppendUint32(nil, streamID))
+	out = field(out, innerHeaderKey, streamKey)
+	for _, b := range binaries {
+		flag := byte(0)
+		if b.protected {
+			flag = 1
+		}
+		out = field(out, innerHeaderBinary, slices.Concat([]byte{flag}, b.data))
 	}
 	return field(out, innerHeaderEnd, nil)
 }
@@ -290,10 +417,10 @@ func gzipBytes(data []byte) ([]byte, error) {
 	var buf bytes.Buffer
 	zw := gzip.NewWriter(&buf)
 	if _, err := zw.Write(data); err != nil {
-		return nil, fmt.Errorf("compressing the database: %w", err)
+		return nil, fmt.Errorf("compressing: %w", err)
 	}
 	if err := zw.Close(); err != nil {
-		return nil, fmt.Errorf("compressing the database: %w", err)
+		return nil, fmt.Errorf("compressing: %w", err)
 	}
 	return buf.Bytes(), nil
 }
@@ -301,110 +428,12 @@ func gzipBytes(data []byte) ([]byte, error) {
 func gunzip(data []byte) ([]byte, error) {
 	zr, err := gzip.NewReader(bytes.NewReader(data))
 	if err != nil {
-		return nil, fmt.Errorf("decompressing the database: %w", err)
+		return nil, fmt.Errorf("decompressing: %w", err)
 	}
 	defer zr.Close()
-
 	out, err := io.ReadAll(zr)
 	if err != nil {
-		return nil, fmt.Errorf("decompressing the database: %w", err)
+		return nil, fmt.Errorf("decompressing: %w", err)
 	}
 	return out, nil
-}
-
-// setTimeFormat matches the way times are written to the format version: KDBX
-// 3.1 spells them out, KDBX 4 stores them as a binary timestamp.
-//
-// gokeepasslib has an option for this, but it walks the tree by value, so it
-// only ever reaches the root group's own times; it also clears every entry's
-// expiry flag on the way past, and dereferences times that may not be there.
-func setTimeFormat(raw *gokeepasslib.Database, h *header) {
-	formatted := !h.isKDBX4()
-
-	meta := raw.Content.Meta
-	for _, t := range []*w.TimeWrapper{
-		meta.SettingsChanged, meta.DatabaseNameChanged, meta.DatabaseDescriptionChanged,
-		meta.DefaultUserNameChanged, meta.MasterKeyChanged, meta.RecycleBinChanged,
-		meta.EntryTemplatesGroupChanged,
-	} {
-		setFormatted(t, formatted)
-	}
-	for i := range meta.CustomData {
-		setFormatted(meta.CustomData[i].LastModificationTime, formatted)
-	}
-	for i := range meta.CustomIcons {
-		setFormatted(meta.CustomIcons[i].LastModificationTime, formatted)
-	}
-	for i := range raw.Content.Root.DeletedObjects {
-		setFormatted(raw.Content.Root.DeletedObjects[i].DeletionTime, formatted)
-	}
-
-	groups := raw.Content.Root.Groups
-	for i := range groups {
-		setGroupTimeFormat(&groups[i], formatted)
-	}
-}
-
-func setGroupTimeFormat(g *gokeepasslib.Group, formatted bool) {
-	setTimesFormatted(&g.Times, formatted)
-	for i := range g.CustomData {
-		setFormatted(g.CustomData[i].LastModificationTime, formatted)
-	}
-	for i := range g.Entries {
-		setEntryTimeFormat(&g.Entries[i], formatted)
-	}
-	for i := range g.Groups {
-		setGroupTimeFormat(&g.Groups[i], formatted)
-	}
-}
-
-func setEntryTimeFormat(e *gokeepasslib.Entry, formatted bool) {
-	setTimesFormatted(&e.Times, formatted)
-	for i := range e.CustomData {
-		setFormatted(e.CustomData[i].LastModificationTime, formatted)
-	}
-	for i := range e.Histories {
-		for j := range e.Histories[i].Entries {
-			setEntryTimeFormat(&e.Histories[i].Entries[j], formatted)
-		}
-	}
-}
-
-func setTimesFormatted(times *gokeepasslib.TimeData, formatted bool) {
-	for _, t := range []*w.TimeWrapper{
-		times.CreationTime, times.LastModificationTime, times.LastAccessTime,
-		times.ExpiryTime, times.LocationChanged,
-	} {
-		setFormatted(t, formatted)
-	}
-}
-
-func setFormatted(t *w.TimeWrapper, formatted bool) {
-	if t != nil {
-		t.Formatted = formatted
-	}
-}
-
-// syncBridge copies the header this package owns into the structure
-// gokeepasslib's content model reads, which it consults when locking and
-// unlocking protected values and when storing attachments.
-func (db *DB) syncBridge() {
-	fh := db.raw.Header.FileHeaders
-	fh.CipherID = db.header.cipherID
-	fh.CompressionFlags = db.header.compression
-	fh.MasterSeed = db.header.masterSeed
-	fh.EncryptionIV = db.header.encryptionIV
-
-	if db.header.isKDBX4() {
-		ensureInnerHeader(db.raw)
-		fh.InnerRandomStreamID = db.raw.Content.InnerHeader.InnerRandomStreamID
-		fh.ProtectedStreamKey = db.raw.Content.InnerHeader.InnerRandomStreamKey
-		return
-	}
-
-	fh.TransformSeed = db.header.transformSeed
-	fh.TransformRounds = db.header.transformRounds
-	fh.ProtectedStreamKey = db.header.protectedStreamKey
-	fh.StreamStartBytes = db.header.streamStartBytes
-	fh.InnerRandomStreamID = db.header.innerStreamID
 }

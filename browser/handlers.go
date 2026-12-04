@@ -1,14 +1,12 @@
 package browser
 
 import (
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/jim/kpgo/genpass"
 	"github.com/jim/kpgo/kdbx"
-	"github.com/tobischo/gokeepasslib/v3"
 )
 
 // associationPrefix is where a browser profile's key is kept in the database's
@@ -352,8 +350,7 @@ func (sess *session) databaseGroups() (response, int) {
 }
 
 func groupNodeOf(g *kdbx.Group) groupNode {
-	uuid := g.Raw().UUID
-	node := groupNode{Name: g.Name(), UUID: hex.EncodeToString(uuid[:]), Children: []groupNode{}}
+	node := groupNode{Name: g.Name(), UUID: g.UUID().String(), Children: []groupNode{}}
 	for child := range g.Groups() {
 		node.Children = append(node.Children, groupNodeOf(child))
 	}
@@ -377,37 +374,19 @@ func (sess *session) createGroup(req request) (response, int) {
 		return response{}, ErrorCannotCreateNewGroup
 	}
 
-	uuid := group.Raw().UUID
 	return response{
-		Groups: &groupTree{Groups: []groupNode{{Name: group.Name(), UUID: hex.EncodeToString(uuid[:])}}},
+		Groups: &groupTree{Groups: []groupNode{{Name: group.Name(), UUID: group.UUID().String()}}},
 	}, 0
 }
 
 // customData reads a value from the database's own settings, where associations
 // are kept.
-func customData(db *kdbx.DB, key string) (string, bool) {
-	for _, item := range db.Raw().Content.Meta.CustomData {
-		if item.Key == key {
-			return item.Value, true
-		}
-	}
-	return "", false
-}
+func customData(db *kdbx.DB, key string) (string, bool) { return db.CustomData(key) }
 
-func setCustomData(db *kdbx.DB, key, value string) {
-	meta := db.Raw().Content.Meta
-	for i := range meta.CustomData {
-		if meta.CustomData[i].Key == key {
-			meta.CustomData[i].Value = value
-			return
-		}
-	}
-	meta.CustomData = append(meta.CustomData, gokeepasslib.CustomData{Key: key, Value: value})
-}
+func setCustomData(db *kdbx.DB, key, value string) { db.SetCustomData(key, value) }
 
 func uuidHex(entry *kdbx.Entry) string {
-	uuid := entry.UUID()
-	return hex.EncodeToString(uuid[:])
+	return entry.UUID().String()
 }
 
 func entryByHexUUID(db *kdbx.DB, want string) (*kdbx.Entry, bool) {
@@ -429,8 +408,7 @@ func groupByHexUUID(db *kdbx.DB, want string) (*kdbx.Group, bool) {
 	}
 	var find func(*kdbx.Group) (*kdbx.Group, bool)
 	find = func(g *kdbx.Group) (*kdbx.Group, bool) {
-		uuid := g.Raw().UUID
-		if hex.EncodeToString(uuid[:]) == want {
+		if g.UUID().String() == want {
 			return g, true
 		}
 		for child := range g.Groups() {

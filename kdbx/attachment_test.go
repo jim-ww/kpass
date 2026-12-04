@@ -239,7 +239,7 @@ func TestIdenticalAttachmentsAreStoredOnce(t *testing.T) {
 		}
 	}
 
-	before := len(*db.binaries())
+	before := len(db.binaries)
 	if err := db.Save(); err != nil {
 		t.Fatal(err)
 	}

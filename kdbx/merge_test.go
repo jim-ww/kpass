@@ -355,14 +355,10 @@ func TestOpenWithSameCredentials(t *testing.T) {
 }
 
 // backdate makes an entry look as though it was last changed at the given time.
-func backdate(e *Entry, at time.Time) {
-	stamp := wrapTime(at)
-	e.raw.Times.LastModificationTime = &stamp
-}
+func backdate(e *Entry, at time.Time) { e.setTime("LastModificationTime", at) }
 
 func backdateDeletions(db *DB, at time.Time) {
-	stamp := wrapTime(at)
-	for i := range db.raw.Content.Root.DeletedObjects {
-		db.raw.Content.Root.DeletedObjects[i].DeletionTime = &stamp
+	for _, d := range db.deletions() {
+		d.set("DeletionTime", db.timeText(at))
 	}
 }

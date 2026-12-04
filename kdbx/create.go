@@ -1,13 +1,9 @@
 package kdbx
 
 import (
-	"crypto/rand"
 	"fmt"
 	"os"
 	"slices"
-
-	"github.com/tobischo/gokeepasslib/v3"
-	w "github.com/tobischo/gokeepasslib/v3/wrappers"
 )
 
 // Generator is the name kpgo records in databases it writes, the way KeePassXC
@@ -69,26 +65,11 @@ func Create(path string, creds Credentials, o CreateOptions, opts ...OpenOption)
 		return nil, err
 	}
 
-	raw := &gokeepasslib.Database{
-		Options: gokeepasslib.NewOptions(),
-		Header:  bridgeHeader(h),
-		Hashes:  &gokeepasslib.DBHashes{},
-		Content: newContent(o),
+	doc, err := newDocument(o, h.isKDBX4())
+	if err != nil {
+		return nil, err
 	}
-	if h.isKDBX4() {
-		key := make([]byte, 64)
-		if _, err := rand.Read(key); err != nil {
-			return nil, fmt.Errorf("generating the protected value key: %w", err)
-		}
-		raw.Content.InnerHeader = &gokeepasslib.InnerHeader{
-			InnerRandomStreamID:  innerStreamChaCha20,
-			InnerRandomStreamKey: key,
-		}
-		raw.Header.FileHeaders.InnerRandomStreamID = innerStreamChaCha20
-		raw.Header.FileHeaders.ProtectedStreamKey = key
-	}
-
-	db := &DB{path: path, keys: &keyring{path: path, composite: composite, keys: cfg.keys}, raw: raw, header: h}
+	db := &DB{path: path, keys: &keyring{path: path, composite: composite, keys: cfg.keys}, header: h, doc: doc}
 
 	enc, err := db.encode()
 	if err != nil {
@@ -169,38 +150,109 @@ func newHeader(o CreateOptions) (*header, error) {
 	return h, nil
 }
 
-func newContent(o CreateOptions) *gokeepasslib.DBContent {
-	now := w.Now()
+// newDocument is the XML of a new, empty database, with the settings KeePassXC
+// gives one.
+func newDocument(o CreateOptions, kdbx4 bool) (*node, error) {
+	doc, err := parseXML([]byte(`<KeePassFile>
+	<Meta>
+		<Generator>` + Generator + `</Generator>
+		<DatabaseName/>
+		<DatabaseNameChanged/>
+		<DatabaseDescription/>
+		<DatabaseDescriptionChanged/>
+		<DefaultUserName/>
+		<DefaultUserNameChanged/>
+		<MaintenanceHistoryDays>365</MaintenanceHistoryDays>
+		<Color/>
+		<MasterKeyChanged/>
+		<MasterKeyChangeRec>-1</MasterKeyChangeRec>
+		<MasterKeyChangeForce>-1</MasterKeyChangeForce>
+		<MemoryProtection>
+			<ProtectTitle>False</ProtectTitle>
+			<ProtectUserName>False</ProtectUserName>
+			<ProtectPassword>True</ProtectPassword>
+			<ProtectURL>False</ProtectURL>
+			<ProtectNotes>False</ProtectNotes>
+		</MemoryProtection>
+		<CustomIcons/>
+		<RecycleBinEnabled>True</RecycleBinEnabled>
+		<RecycleBinUUID>AAAAAAAAAAAAAAAAAAAAAA==</RecycleBinUUID>
+		<RecycleBinChanged/>
+		<EntryTemplatesGroup>AAAAAAAAAAAAAAAAAAAAAA==</EntryTemplatesGroup>
+		<EntryTemplatesGroupChanged/>
+		<HistoryMaxItems>10</HistoryMaxItems>
+		<HistoryMaxSize>6291456</HistoryMaxSize>
+		<LastSelectedGroup>AAAAAAAAAAAAAAAAAAAAAA==</LastSelectedGroup>
+		<LastTopVisibleGroup>AAAAAAAAAAAAAAAAAAAAAA==</LastTopVisibleGroup>
+		<CustomData/>
+	</Meta>
+	<Root>
+		<DeletedObjects/>
+	</Root>
+</KeePassFile>`))
+	if err != nil {
+		return nil, err
+	}
+
+	stamp := formatTime(now(), kdbx4)
+	meta := doc.child("Meta")
+	for _, name := range []string{"DatabaseNameChanged", "DatabaseDescriptionChanged", "DefaultUserNameChanged",
+		"MasterKeyChanged", "RecycleBinChanged", "EntryTemplatesGroupChanged"} {
+		meta.set(name, stamp)
+	}
+	meta.set("DatabaseName", o.Name)
+	meta.set("DatabaseDescription", o.Description)
 
 	rootName := o.Name
 	if rootName == "" {
 		rootName = DefaultRootGroupName
 	}
-	root := gokeepasslib.NewGroup()
-	root.Name = rootName
+	doc.child("Root").insert(newGroupNode(rootName, kdbx4), "DeletedObjects")
+	return doc, nil
+}
 
-	return &gokeepasslib.DBContent{
-		Meta: &gokeepasslib.MetaData{
-			Generator:                  Generator,
-			SettingsChanged:            &now,
-			DatabaseName:               o.Name,
-			DatabaseNameChanged:        &now,
-			DatabaseDescription:        o.Description,
-			DatabaseDescriptionChanged: &now,
-			DefaultUserNameChanged:     &now,
-			MasterKeyChanged:           &now,
-			MaintenanceHistoryDays:     365,
-			MasterKeyChangeRec:         -1,
-			MasterKeyChangeForce:       -1,
-			MemoryProtection: gokeepasslib.MemProtection{
-				ProtectPassword: w.NewBoolWrapper(true),
-			},
-			RecycleBinEnabled:          w.NewBoolWrapper(true),
-			RecycleBinChanged:          &now,
-			EntryTemplatesGroupChanged: &now,
-			HistoryMaxItems:            defaultHistoryMaxItems,
-			HistoryMaxSize:             6 * 1024 * 1024,
-		},
-		Root: &gokeepasslib.RootData{Groups: []gokeepasslib.Group{root}},
-	}
+// newGroupNode is a new group, as KeePassXC makes one.
+func newGroupNode(name string, kdbx4 bool) *node {
+	g := newNode("Group", "")
+	g.set("UUID", newUUID().xml())
+	g.set("Name", name)
+	g.set("Notes", "")
+	g.set("IconID", "48")
+	g.children = append(g.children, newTimes(kdbx4))
+	g.set("IsExpanded", "True")
+	g.set("DefaultAutoTypeSequence", "")
+	g.set("EnableAutoType", "null")
+	g.set("EnableSearching", "null")
+	g.set("LastTopVisibleEntry", UUID{}.xml())
+	return g
+}
+
+// newEntryNode is a new entry with no fields yet.
+func newEntryNode(kdbx4 bool) *node {
+	e := newNode("Entry", "")
+	e.set("UUID", newUUID().xml())
+	e.set("IconID", "0")
+	e.set("ForegroundColor", "")
+	e.set("BackgroundColor", "")
+	e.set("OverrideURL", "")
+	e.set("Tags", "")
+	e.children = append(e.children, newTimes(kdbx4))
+	autoType := e.ensure("AutoType")
+	autoType.set("Enabled", "True")
+	autoType.set("DataTransferObfuscation", "0")
+	e.ensure("History")
+	return e
+}
+
+func newTimes(kdbx4 bool) *node {
+	stamp := formatTime(now(), kdbx4)
+	t := newNode("Times", "")
+	t.set("CreationTime", stamp)
+	t.set("LastModificationTime", stamp)
+	t.set("LastAccessTime", stamp)
+	t.set("ExpiryTime", stamp)
+	t.set("Expires", "False")
+	t.set("UsageCount", "0")
+	t.set("LocationChanged", stamp)
+	return t
 }

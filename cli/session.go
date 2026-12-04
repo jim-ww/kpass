@@ -69,7 +69,7 @@ func (r *runner) open() (*kdbx.DB, error) {
 
 	var opts []kdbx.OpenOption
 	if client != nil {
-		opts = append(opts, kdbx.WithKeyStore(client), kdbx.WithFidelityCache(client))
+		opts = append(opts, kdbx.WithKeyStore(client))
 	}
 	return kdbx.Open(path, creds, opts...)
 }
@@ -89,11 +89,7 @@ func (r *runner) save(db *kdbx.DB) error {
 	if err != nil {
 		return err
 	}
-	err = db.Save(kdbx.WithBackupCount(count), kdbx.WithBackupDir(r.env("BACKUP_DIR")))
-	if errors.Is(err, kdbx.ErrLossy) {
-		return fmt.Errorf("%w; kpgo would drop or change this:\n%s", err, db.Fidelity().Summary(10))
-	}
-	return err
+	return db.Save(kdbx.WithBackupCount(count), kdbx.WithBackupDir(r.env("BACKUP_DIR")))
 }
 
 // prompter asks the user for things.

@@ -3,10 +3,8 @@ package kdbx
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"time"
-
-	"github.com/tobischo/gokeepasslib/v3"
-	w "github.com/tobischo/gokeepasslib/v3/wrappers"
 )
 
 // MergeResult reports what a merge did.
@@ -19,7 +17,7 @@ type MergeResult struct {
 	Notes         []string
 }
 
-// Total reports whether the merge changed anything at all.
+// Total reports how many things the merge changed.
 func (r MergeResult) Total() int {
 	return r.GroupsAdded + r.EntriesAdded + r.EntriesUpdate + r.Moved + r.Deleted
 }
@@ -45,7 +43,6 @@ func (r MergeResult) String() string {
 // is left alone.
 func (db *DB) MergeFrom(other *DB) (MergeResult, error) {
 	var result MergeResult
-
 	if err := db.mergeGroups(other, &result); err != nil {
 		return result, err
 	}
@@ -56,7 +53,6 @@ func (db *DB) MergeFrom(other *DB) (MergeResult, error) {
 		return result, err
 	}
 	db.mergeMetadata(other)
-
 	return result, nil
 }
 
@@ -74,41 +70,45 @@ func (db *DB) mergeGroups(other *DB, result *MergeResult) error {
 
 	// The root groups are the same group by definition, whatever their
 	// identifiers say: every database has exactly one and it is the top.
-	rootUUID := map[gokeepasslib.UUID]gokeepasslib.UUID{otherRoot.raw.UUID: root.raw.UUID}
+	parentOf := func(g *Group) UUID {
+		if g.parent.parent == nil {
+			return root.UUID()
+		}
+		return g.parent.UUID()
+	}
 
 	// Parents before children, so a group's destination always exists by the
 	// time the group itself is created.
 	for _, source := range descendantGroups(otherRoot) {
-		parentUUID := source.parent.raw.UUID
-		if mapped, ok := rootUUID[parentUUID]; ok {
-			parentUUID = mapped
-		}
-
-		existing, found := db.groupByUUID(source.raw.UUID)
+		existing, found := db.groupByUUID(source.UUID())
 		if !found {
-			parent, ok := db.groupByUUID(parentUUID)
+			parent, ok := db.groupByUUID(parentOf(source))
 			if !ok {
-				parent = mustRoot(db)
+				parent = root
 			}
-			created, err := parent.AddGroup(uniqueGroupName(parent, source.Name()))
+			created, err := parent.AddGroup(uniqueName(source.Name(), func(name string) bool {
+				_, taken := parent.child(name)
+				return taken
+			}))
 			if err != nil {
 				return err
 			}
 			// The copy keeps the identifier it had on the other side, so the
 			// next merge recognises it as the same group.
-			created.raw.UUID = source.raw.UUID
-			copyGroupFields(created.raw, source.raw)
+			name := created.Name()
+			copyGroupFields(created.n, source.n)
+			created.n.set("Name", name)
+			created.n.set("UUID", source.UUID().xml())
 			result.GroupsAdded++
 			continue
 		}
 
-		if newer(source.raw.Times.LastModificationTime, existing.raw.Times.LastModificationTime) {
-			copyGroupFields(existing.raw, source.raw)
+		if source.time("LastModificationTime").After(existing.time("LastModificationTime")) {
+			copyGroupFields(existing.n, source.n)
 		}
-
-		if newer(source.raw.Times.LocationChanged, existing.raw.Times.LocationChanged) {
-			parent, ok := db.groupByUUID(parentUUID)
-			if ok && existing.parent != nil && existing.parent.raw.UUID != parent.raw.UUID {
+		if source.time("LocationChanged").After(existing.time("LocationChanged")) {
+			parent, ok := db.groupByUUID(parentOf(source))
+			if ok && existing.parent != nil && existing.parent.n != parent.n {
 				if err := existing.MoveTo(parent); err != nil {
 					result.Notes = append(result.Notes, fmt.Sprintf("could not move group %q: %v", source.Path(), err))
 					continue
@@ -127,52 +127,50 @@ func (db *DB) mergeEntries(other *DB, result *MergeResult) error {
 	if err != nil {
 		return err
 	}
+	root, err := db.Root()
+	if err != nil {
+		return err
+	}
 
 	for source := range otherRoot.Walk() {
-		existing, found := db.entryByUUID(source.raw.UUID)
+		parent, ok := db.groupByUUID(source.group.UUID())
+		if !ok || source.group.parent == nil {
+			parent = root
+		}
 
+		existing, found := db.entryByUUID(source.UUID())
 		if !found {
 			// An entry deleted here should not come back just because the
 			// other side still has a copy of it.
-			if deletedAfter(db, source.raw.UUID, source.Modified()) {
+			if db.deletedAfter(source.UUID(), source.Modified()) {
 				continue
 			}
-
-			parent, ok := db.groupByUUID(source.group.raw.UUID)
-			if !ok {
-				parent = mustRoot(db)
-			}
-			if err := db.copyEntry(source, parent); err != nil {
-				return err
+			n := db.importNode(other, source.n)
+			parent.n.insert(n, "Group")
+			added := &Entry{db: db, n: n, group: parent}
+			if title := uniqueEntryTitle(parent, source.Title(), n); title != source.Title() {
+				added.field(FieldTitle).ensure("Value").text = title
 			}
 			result.EntriesAdded++
 			continue
 		}
 
-		if newer(source.raw.Times.LastModificationTime, existing.raw.Times.LastModificationTime) {
+		if source.Modified().After(existing.Modified()) {
 			// The version being replaced goes into the history, so a merge is
 			// never the reason a password cannot be recovered.
 			existing.PushHistory()
-			history := existing.raw.Histories
-
-			if err := db.replaceEntry(existing, source); err != nil {
-				return err
-			}
-			existing.raw.Histories = mergeHistories(history, source.raw.Histories)
+			db.replaceEntry(existing, source)
 			result.EntriesUpdate++
-		} else if len(source.raw.Histories) > 0 {
-			existing.raw.Histories = mergeHistories(existing.raw.Histories, source.raw.Histories)
+		} else {
+			db.mergeHistory(existing, source)
 		}
 
-		if newer(source.raw.Times.LocationChanged, existing.raw.Times.LocationChanged) {
-			parent, ok := db.groupByUUID(source.group.raw.UUID)
-			if ok && existing.group.raw.UUID != parent.raw.UUID {
-				if err := existing.MoveTo(parent); err != nil {
-					result.Notes = append(result.Notes, fmt.Sprintf("could not move entry %q: %v", source.Path(), err))
-					continue
-				}
-				result.Moved++
+		if source.time("LocationChanged").After(existing.time("LocationChanged")) && existing.group.n != parent.n {
+			if err := existing.MoveTo(parent); err != nil {
+				result.Notes = append(result.Notes, fmt.Sprintf("could not move entry %q: %v", source.Path(), err))
+				continue
 			}
+			result.Moved++
 		}
 	}
 	return nil
@@ -181,10 +179,11 @@ func (db *DB) mergeEntries(other *DB, result *MergeResult) error {
 // applyDeletions removes objects the other side deleted after this side last
 // changed them.
 func (db *DB) applyDeletions(other *DB, result *MergeResult) error {
-	for _, deletion := range other.raw.Content.Root.DeletedObjects {
-		at := timeOf(deletion.DeletionTime)
+	for _, deletion := range other.deletions() {
+		uuid := parseUUID(deletion.get("UUID"))
+		at, _ := parseTime(deletion.get("DeletionTime"))
 
-		if entry, ok := db.entryByUUID(deletion.UUID); ok {
+		if entry, ok := db.entryByUUID(uuid); ok {
 			if entry.Modified().After(at) {
 				continue
 			}
@@ -194,10 +193,9 @@ func (db *DB) applyDeletions(other *DB, result *MergeResult) error {
 			result.Deleted++
 			continue
 		}
-
-		if group, ok := db.groupByUUID(deletion.UUID); ok && group.parent != nil {
+		if group, ok := db.groupByUUID(uuid); ok && group.parent != nil {
 			entries, groups := group.Count()
-			if timeOf(group.raw.Times.LastModificationTime).After(at) || entries+groups > 0 {
+			if group.time("LastModificationTime").After(at) || entries+groups > 0 {
 				continue
 			}
 			if err := db.deleteGroupPermanently(group); err != nil {
@@ -207,36 +205,62 @@ func (db *DB) applyDeletions(other *DB, result *MergeResult) error {
 		}
 	}
 
-	db.raw.Content.Root.DeletedObjects = mergeDeletions(
-		db.raw.Content.Root.DeletedObjects,
-		other.raw.Content.Root.DeletedObjects,
-	)
+	// Both sides' records are kept, the later time for anything both have.
+	list := db.doc.ensure("Root").ensure("DeletedObjects")
+	for _, deletion := range other.deletions() {
+		uuid := deletion.get("UUID")
+		i := slices.IndexFunc(list.children, func(n *node) bool { return n.get("UUID") == uuid })
+		if i < 0 {
+			list.children = append(list.children, deletion.clone())
+			continue
+		}
+		theirs, _ := parseTime(deletion.get("DeletionTime"))
+		ours, _ := parseTime(list.children[i].get("DeletionTime"))
+		if theirs.After(ours) {
+			list.children[i] = deletion.clone()
+		}
+	}
 	return nil
 }
 
-// mergeMetadata brings across the database-level settings that other programs
-// keep there, such as the browser extension's association keys.
-func (db *DB) mergeMetadata(other *DB) {
-	meta, otherMeta := db.raw.Content.Meta, other.raw.Content.Meta
+func (db *DB) deletions() []*node { return db.doc.path("Root", "DeletedObjects").all("DeletedObject") }
 
-	for _, item := range otherMeta.CustomData {
-		i := slices.IndexFunc(meta.CustomData, func(existing gokeepasslib.CustomData) bool {
-			return existing.Key == item.Key
-		})
+// deletedAfter reports whether this database recorded the object as deleted
+// at or after the given time.
+func (db *DB) deletedAfter(uuid UUID, at time.Time) bool {
+	for _, deletion := range db.deletions() {
+		when, _ := parseTime(deletion.get("DeletionTime"))
+		if parseUUID(deletion.get("UUID")) == uuid && !when.Before(at) {
+			return true
+		}
+	}
+	return false
+}
+
+// mergeMetadata brings across the database-level settings that other programs
+// keep there, such as the browser extension's association keys, and custom
+// icons entries may use.
+func (db *DB) mergeMetadata(other *DB) {
+	ours := db.meta().ensure("CustomData")
+	for _, item := range other.meta().child("CustomData").all("Item") {
+		key := item.get("Key")
+		i := slices.IndexFunc(ours.children, func(n *node) bool { return n.get("Key") == key })
 		if i < 0 {
-			meta.CustomData = append(meta.CustomData, item)
+			ours.children = append(ours.children, item.clone())
 			continue
 		}
-		if newer(item.LastModificationTime, meta.CustomData[i].LastModificationTime) {
-			meta.CustomData[i] = item
+		theirs, _ := parseTime(item.get("LastModificationTime"))
+		mine, _ := parseTime(ours.children[i].get("LastModificationTime"))
+		if theirs.After(mine) {
+			ours.children[i] = item.clone()
 		}
 	}
 
-	for _, icon := range otherMeta.CustomIcons {
-		if !slices.ContainsFunc(meta.CustomIcons, func(existing gokeepasslib.CustomIcon) bool {
-			return existing.UUID == icon.UUID
-		}) {
-			meta.CustomIcons = append(meta.CustomIcons, icon)
+	icons := db.meta().ensure("CustomIcons")
+	for _, icon := range other.meta().child("CustomIcons").all("Icon") {
+		uuid := icon.get("UUID")
+		if !slices.ContainsFunc(icons.children, func(n *node) bool { return n.get("UUID") == uuid }) {
+			icons.children = append(icons.children, icon.clone())
 		}
 	}
 }
@@ -248,109 +272,91 @@ func (db *DB) CopyEntry(source *Entry, dst *Group, title string) (*Entry, error)
 	if title == "" {
 		title = source.Title()
 	}
-
-	created, err := dst.AddEntry(uniqueEntryTitle(dst, title))
+	created, err := dst.AddEntry(uniqueEntryTitle(dst, title, nil))
 	if err != nil {
 		return nil, err
 	}
-	if err := db.replaceEntry(created, source); err != nil {
-		return nil, err
+	uuid := created.n.get("UUID")
+	copied := db.importNode(source.db, source.n)
+	if h := copied.child("History"); h != nil {
+		h.children = nil
 	}
-	created.SetField(FieldTitle, title)
-	created.raw.Times = gokeepasslib.NewTimeData()
+	if t := copied.child("Times"); t != nil {
+		copied.remove(t)
+	}
+	copied.insert(newTimes(db.header.isKDBX4()), "String")
+	created.n.children = copied.children
+	created.n.set("UUID", uuid)
+	created.field(FieldTitle).ensure("Value").text = created.Title()
+	if created.Title() != title {
+		created.SetField(FieldTitle, title)
+	}
 	return created, nil
 }
 
-// copyEntry adds a copy of an entry from another database, bringing its
-// attachments across: they are stored per database and referenced by number, so
-// the numbers cannot simply be copied.
-func (db *DB) copyEntry(source *Entry, parent *Group) error {
-	created, err := parent.AddEntry(uniqueEntryTitle(parent, source.Title()))
-	if err != nil {
-		return err
-	}
-	created.raw.UUID = source.raw.UUID
-	return db.replaceEntry(created, source)
-}
-
 // replaceEntry overwrites an entry with the content of one from another
-// database, keeping the target's identity and history.
-func (db *DB) replaceEntry(target *Entry, source *Entry) error {
-	uuid := target.raw.UUID
-	histories := target.raw.Histories
+// database, keeping the target's identity and merging the two histories.
+func (db *DB) replaceEntry(target, source *Entry) {
+	uuid := target.n.get("UUID")
+	history := target.n.child("History")
 
-	clone := source.raw.Clone()
-	clone.UUID = uuid
-	clone.Histories = histories
-	clone.Binaries = nil
-
-	*target.raw = clone
-
-	for _, ref := range source.raw.Binaries {
-		binary := source.db.raw.FindBinary(ref.Value.ID)
-		if binary == nil {
-			continue
-		}
-		content, err := source.db.binaryBytes(binary)
-		if err != nil {
-			return fmt.Errorf("copying attachment %q of %q: %w", ref.Name, source.Path(), err)
-		}
-		if err := target.AddAttachment(ref.Name, content); err != nil {
-			return err
-		}
+	copied := db.importNode(source.db, source.n)
+	theirs := copied.child("History")
+	if theirs != nil {
+		copied.remove(theirs)
 	}
-	return nil
+	target.n.children = copied.children
+	target.n.set("UUID", uuid)
+	if history == nil {
+		history = newNode("History", "")
+	}
+	target.n.children = append(target.n.children, history)
+	if theirs != nil {
+		mergeHistoryNodes(history, theirs.children)
+	}
 }
 
-// mergeHistories combines two sets of previous versions, keeping one copy of
-// each moment in time and the most recent versions.
-func mergeHistories(a, b []gokeepasslib.History) []gokeepasslib.History {
-	var all []gokeepasslib.Entry
-	for _, h := range append(slices.Clone(a), b...) {
-		all = append(all, h.Entries...)
+// mergeHistory brings in the other side's previous versions of an entry.
+func (db *DB) mergeHistory(target, source *Entry) {
+	theirs := source.n.child("History").all("Entry")
+	if len(theirs) == 0 {
+		return
 	}
-	if len(all) == 0 {
-		return nil
+	imported := make([]*node, len(theirs))
+	for i, n := range theirs {
+		imported[i] = db.importNode(source.db, n)
 	}
+	mergeHistoryNodes(target.n.ensure("History"), imported)
+}
 
-	slices.SortStableFunc(all, func(x, y gokeepasslib.Entry) int {
-		return timeOf(x.Times.LastModificationTime).Compare(timeOf(y.Times.LastModificationTime))
+// mergeHistoryNodes combines previous versions, keeping one copy of each
+// moment in time, oldest first.
+func mergeHistoryNodes(history *node, theirs []*node) {
+	modified := func(n *node) time.Time {
+		t, _ := parseTime(n.path("Times").get("LastModificationTime"))
+		return t
+	}
+	all := append(history.all("Entry"), theirs...)
+	slices.SortStableFunc(all, func(a, b *node) int { return modified(a).Compare(modified(b)) })
+	all = slices.CompactFunc(all, func(a, b *node) bool { return modified(a).Equal(modified(b)) })
+	history.children = all
+}
+
+// importNode copies an entry from another database, storing its attachments
+// here: content is kept per database and referred to by number, so the numbers
+// cannot simply be copied. The source may be this database.
+func (db *DB) importNode(src *DB, n *node) *node {
+	c := n.clone()
+	c.walk(func(x *node) {
+		v := x.child("Value")
+		if x.name != "Binary" || v == nil {
+			return
+		}
+		if id, err := strconv.Atoi(v.attr("Ref")); err == nil && id >= 0 && id < len(src.binaries) {
+			v.setAttr("Ref", strconv.Itoa(db.addBinary(src.binaries[id].data)))
+		}
 	})
-	all = slices.CompactFunc(all, func(x, y gokeepasslib.Entry) bool {
-		return timeOf(x.Times.LastModificationTime).Equal(timeOf(y.Times.LastModificationTime))
-	})
-
-	return []gokeepasslib.History{{Entries: all}}
-}
-
-// mergeDeletions combines two deletion records, keeping the later time for any
-// object both sides recorded.
-func mergeDeletions(a, b []gokeepasslib.DeletedObjectData) []gokeepasslib.DeletedObjectData {
-	out := slices.Clone(a)
-	for _, deletion := range b {
-		i := slices.IndexFunc(out, func(existing gokeepasslib.DeletedObjectData) bool {
-			return existing.UUID == deletion.UUID
-		})
-		if i < 0 {
-			out = append(out, deletion)
-			continue
-		}
-		if newer(deletion.DeletionTime, out[i].DeletionTime) {
-			out[i] = deletion
-		}
-	}
-	return out
-}
-
-// deletedAfter reports whether this database recorded the object as deleted
-// after the given time.
-func deletedAfter(db *DB, uuid gokeepasslib.UUID, at time.Time) bool {
-	for _, deletion := range db.raw.Content.Root.DeletedObjects {
-		if deletion.UUID == uuid && !timeOf(deletion.DeletionTime).Before(at) {
-			return true
-		}
-	}
-	return false
+	return c
 }
 
 // descendantGroups lists every group below one, parents before children.
@@ -363,44 +369,12 @@ func descendantGroups(g *Group) []*Group {
 	return out
 }
 
-func (db *DB) groupByUUID(uuid gokeepasslib.UUID) (*Group, bool) {
-	root, err := db.Root()
-	if err != nil {
-		return nil, false
-	}
-	return findGroupByUUID(root, uuid)
-}
-
-func (db *DB) entryByUUID(uuid gokeepasslib.UUID) (*Entry, bool) {
-	for entry := range db.Entries() {
-		if entry.raw.UUID == uuid {
-			return entry, true
-		}
-	}
-	return nil, false
-}
-
-func mustRoot(db *DB) *Group {
-	root, err := db.Root()
-	if err != nil {
-		panic("kdbx: an open database has no root group: " + err.Error())
-	}
-	return root
-}
-
-// uniqueGroupName avoids a name collision with a different group that happens
-// to be called the same thing in the same place.
-func uniqueGroupName(parent *Group, name string) string {
-	return uniqueName(name, func(candidate string) bool {
-		_, taken := parent.child(candidate)
-		return taken
-	})
-}
-
-func uniqueEntryTitle(parent *Group, title string) string {
+// uniqueEntryTitle avoids a clash with a different entry that happens to have
+// the same title in the same group. self, if given, is the entry's own node.
+func uniqueEntryTitle(parent *Group, title string, self *node) string {
 	return uniqueName(title, func(candidate string) bool {
 		for entry := range parent.Entries() {
-			if entry.Title() == candidate {
+			if entry.n != self && entry.Title() == candidate {
 				return true
 			}
 		}
@@ -420,17 +394,22 @@ func uniqueName(name string, taken func(string) bool) string {
 	}
 }
 
-func copyGroupFields(dst, src *gokeepasslib.Group) {
-	uuid := dst.UUID
-	entries, groups := dst.Entries, dst.Groups
-
-	*dst = src.Clone()
-	dst.UUID = uuid
-	dst.Entries, dst.Groups = entries, groups
-}
-
-// newer reports whether a is strictly later than b, treating a missing time as
-// the beginning of time.
-func newer(a, b *w.TimeWrapper) bool {
-	return timeOf(a).After(timeOf(b))
+// copyGroupFields gives dst everything src has but its contents and identity.
+func copyGroupFields(dst, src *node) {
+	uuid := dst.get("UUID")
+	var fields, contents []*node
+	for _, c := range src.children {
+		if c.name != "Entry" && c.name != "Group" {
+			fields = append(fields, c.clone())
+		}
+	}
+	for _, c := range dst.children {
+		if c.name == "Entry" || c.name == "Group" {
+			contents = append(contents, c)
+		}
+	}
+	dst.children = append(fields, contents...)
+	if uuid != "" {
+		dst.set("UUID", uuid)
+	}
 }

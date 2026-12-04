@@ -33,20 +33,13 @@ type KeyStore interface {
 type OpenOption func(*openConfig)
 
 type openConfig struct {
-	keys     KeyStore
-	fidelity FidelityCache
+	keys KeyStore
 }
 
 // WithKeyStore makes an open consult a key store before asking for credentials,
 // and add what it learns to it afterwards.
 func WithKeyStore(keys KeyStore) OpenOption {
 	return func(c *openConfig) { c.keys = keys }
-}
-
-// WithFidelityCache lets an open reuse a round-trip check already done for the
-// same bytes.
-func WithFidelityCache(cache FidelityCache) OpenOption {
-	return func(c *openConfig) { c.fidelity = cache }
 }
 
 // fingerprint identifies one set of key derivation parameters. It covers

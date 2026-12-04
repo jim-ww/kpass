@@ -14,10 +14,9 @@ Nothing in it links against a C library, so it builds and cross-compiles with
 A password manager that loses data is worse than no password manager. kpgo
 guards every write:
 
-- **It knows what it does not understand.** Opening a database re-encodes the
-  parsed model and compares it against the XML that was actually in the file. If
-  anything would be dropped, the database is readable but refused for writing,
-  and the refusal says exactly what.
+- **It keeps what it does not understand.** The database is held as the XML it
+  decrypts into, so another client's settings, or elements from a newer format,
+  are written back exactly as they were rather than dropped.
 - **It checks its work before replacing anything.** The new file is decrypted
   and compared against the database in memory before it goes anywhere near the
   original.

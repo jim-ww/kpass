@@ -1,6 +1,7 @@
 package kdbx
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"errors"
 	"fmt"
@@ -18,20 +19,12 @@ const DefaultBackupCount = 10
 const backupSuffix = ".bak"
 
 type saveConfig struct {
-	allowLossy  bool
 	backupCount int
 	backupDir   string
 }
 
 // SaveOption adjusts how a database is written.
 type SaveOption func(*saveConfig)
-
-// AllowLossy permits saving a database whose fidelity check found that
-// re-encoding drops data. Only for a user who has seen the differences and
-// decided they are acceptable.
-func AllowLossy() SaveOption {
-	return func(c *saveConfig) { c.allowLossy = true }
-}
 
 // WithBackupCount sets how many timestamped backups to retain. Zero disables
 // backups entirely, which is not recommended.
@@ -49,7 +42,6 @@ func WithBackupDir(dir string) SaveOption {
 // The write is guarded at every step that has ever been known to destroy a
 // password database:
 //
-//   - a database that cannot be re-encoded without loss is refused outright;
 //   - a file that changed on disk since it was opened is refused, rather than
 //     silently discarding the other writer's changes;
 //   - the new bytes are decrypted and compared against the in-memory database
@@ -61,10 +53,6 @@ func (db *DB) Save(opts ...SaveOption) (err error) {
 	cfg := saveConfig{backupCount: DefaultBackupCount}
 	for _, opt := range opts {
 		opt(&cfg)
-	}
-
-	if db.fidelity.Lossy() && !cfg.allowLossy {
-		return fmt.Errorf("%w:\n%s", ErrLossy, db.fidelity.Summary(20))
 	}
 
 	// Held until the new file is in place, so that another kpgo cannot pass
@@ -113,69 +101,43 @@ func (db *DB) Save(opts ...SaveOption) (err error) {
 	return nil
 }
 
-// encoded is the result of serialising the database: the file bytes plus the
-// XML they should decrypt back into.
+// encoded is the file a save would write.
 type encoded struct {
 	bytes []byte
-	xml   []byte
 }
 
-// encode serialises the database.
-//
-// The encoder expects the database in the state the decoder left it in, with
-// protected values still locked, and it leaves them locked afterwards. This
-// database is kept unlocked so that it can be read, so encoding is bracketed by
-// a lock and an unlock — and the unlock has to happen even when the encode
-// fails, or every password in memory is left as unreadable ciphertext.
+// encode serialises the database with fresh randomness, so that two versions
+// of a database never share an initialisation vector or a salt.
 func (db *DB) encode() (encoded, error) {
 	db.pruneBinaries()
-	setTimeFormat(db.raw, db.header)
-
-	// Fresh randomness for every write, so that two versions of a database
-	// never share an initialisation vector or a salt. It has to happen before
-	// the protected values are locked, because in KDBX 3.1 the key that
-	// protects them is part of what is reseeded.
 	if err := db.header.reseed(); err != nil {
 		return encoded{}, err
 	}
-	db.syncBridge()
-
-	if err := db.raw.LockProtectedEntries(); err != nil {
-		return encoded{}, fmt.Errorf("preparing database for encoding: %w", err)
+	file, err := encodeFile(&content{doc: db.doc, binaries: db.binaries}, db.header, db.keys)
+	if err != nil {
+		return encoded{}, fmt.Errorf("encoding database: %w", err)
 	}
-
-	file, content, encodeErr := encodeFile(db.raw, db.header, db.keys)
-
-	if err := db.raw.UnlockProtectedEntries(); err != nil {
-		return encoded{}, fmt.Errorf("restoring in-memory database after encoding: %w", err)
-	}
-	if encodeErr != nil {
-		return encoded{}, fmt.Errorf("encoding database: %w", encodeErr)
-	}
-	return encoded{bytes: file, xml: content}, nil
+	return encoded{bytes: file}, nil
 }
 
 // verify decrypts the freshly encoded bytes with the same credentials and
-// compares the result against what was meant to be written. It is the last
+// compares the result against the database in memory. It is the last
 // checkpoint before the original file is touched.
 func (db *DB) verify(enc encoded) error {
 	check, _, err := decodeFile(enc.bytes, db.keys)
 	if err != nil {
 		return fmt.Errorf("verifying encoded database: it does not decrypt: %w", err)
 	}
-
-	want, err := parseXML(enc.xml)
-	if err != nil {
-		return fmt.Errorf("verifying encoded database: %w", err)
+	if d := difference(db.doc, check.doc, ""); d != "" {
+		return fmt.Errorf("verifying encoded database: it does not match the database in memory at %s", d)
 	}
-	got, err := parseXML(xmlSection(check.Content.RawData))
-	if err != nil {
-		return fmt.Errorf("verifying encoded database: %w", err)
+	if len(check.binaries) != len(db.binaries) {
+		return fmt.Errorf("verifying encoded database: %d attachments became %d", len(db.binaries), len(check.binaries))
 	}
-
-	if diffs := compare(want, got); len(diffs) > 0 {
-		f := Fidelity{Differences: diffs}
-		return fmt.Errorf("verifying encoded database: it does not match the database in memory:\n%s", f.Summary(20))
+	for i, b := range db.binaries {
+		if !bytes.Equal(b.data, check.binaries[i].data) {
+			return fmt.Errorf("verifying encoded database: attachment %d does not match", i)
+		}
 	}
 	return nil
 }

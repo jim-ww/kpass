@@ -9,11 +9,13 @@ import (
 	"strings"
 )
 
-// node is a schema-agnostic representation of an XML element. It exists so that
-// a KDBX document can be compared against a re-encoding of the parsed model
-// without the comparison itself depending on which elements the model knows
-// about: anything the model silently dropped shows up as a node present on one
-// side and absent on the other.
+// node is an XML element. The database is held as a tree of them rather than
+// as Go structs, so that whatever kpgo does not know about (another client's
+// settings, a newer format's elements) is carried through a save untouched
+// instead of being dropped by a struct that has no field for it.
+//
+// A leaf holds text; an element with children holds none, since the only text
+// between elements in a KeePass document is indentation.
 type node struct {
 	name     string
 	attrs    []xml.Attr
@@ -21,15 +23,13 @@ type node struct {
 	children []*node
 }
 
-// parseXML builds a node tree from a KDBX XML document.
+// parseXML builds a node tree from an XML document and returns its root.
 func parseXML(data []byte) (*node, error) {
-	// The decoder reads the bytes directly: turning a twelve megabyte document
-	// into a string first would copy all of it for nothing.
 	dec := xml.NewDecoder(bytes.NewReader(data))
 
 	// Nodes come from one growing block rather than one allocation each: a
-	// database of any size is mostly small elements, and the allocator is the
-	// cost that shows up.
+	// database is mostly small elements, and the allocator is the cost that
+	// shows up.
 	slab := make([]node, 0, 4096)
 	stack := make([]*node, 0, 32)
 	var root *node
@@ -48,18 +48,32 @@ func parseXML(data []byte) (*node, error) {
 			if len(slab) == cap(slab) {
 				slab = make([]node, 0, cap(slab)*2)
 			}
-			slab = append(slab, node{name: t.Name.Local, attrs: normalizeAttrs(t.Attr)})
+			attrs := make([]xml.Attr, len(t.Attr))
+			for i, a := range t.Attr {
+				attrs[i] = xml.Attr{Name: xml.Name{Local: a.Name.Local}, Value: a.Value}
+			}
+			slab = append(slab, node{name: t.Name.Local, attrs: attrs})
 			n := &slab[len(slab)-1]
-			if len(stack) > 0 {
+			switch {
+			case len(stack) > 0:
 				parent := stack[len(stack)-1]
 				parent.children = append(parent.children, n)
-			} else if root == nil {
+			case root == nil:
 				root = n
+			default:
+				return nil, fmt.Errorf("parsing XML: more than one root element")
 			}
 			stack = append(stack, n)
 		case xml.EndElement:
 			if len(stack) == 0 {
 				return nil, fmt.Errorf("parsing XML: unbalanced closing tag %s", t.Name.Local)
+			}
+			n := stack[len(stack)-1]
+			if len(n.children) > 0 {
+				if strings.TrimSpace(n.text) != "" {
+					return nil, fmt.Errorf("parsing XML: %s mixes text with elements", n.name)
+				}
+				n.text = ""
 			}
 			stack = stack[:len(stack)-1]
 		case xml.CharData:
@@ -74,52 +88,215 @@ func parseXML(data []byte) (*node, error) {
 	return root, nil
 }
 
-// content returns the element's text. Whitespace is only meaningful in leaves:
-// in a node with children it is the encoder's indentation, and trimming it
-// keeps a difference in indentation style from reading as a difference in data.
-func (n *node) content() string {
+// write renders the tree indented with tabs, as KeePass clients write it.
+// value, when given, supplies the text to write for a node in place of its own,
+// which is how protected values go out encrypted without the tree changing.
+func (n *node) write(w *bytes.Buffer, depth int, value func(*node) (string, bool)) {
+	indent := strings.Repeat("\t", depth)
+	w.WriteString(indent)
+	w.WriteByte('<')
+	w.WriteString(n.name)
+	for _, a := range n.attrs {
+		w.WriteByte(' ')
+		w.WriteString(a.Name.Local)
+		w.WriteString(`="`)
+		xml.EscapeText(w, []byte(a.Value))
+		w.WriteByte('"')
+	}
+
 	if len(n.children) > 0 {
-		return strings.TrimSpace(n.text)
-	}
-	return n.text
-}
-
-func (n *node) attrString() string {
-	if len(n.attrs) == 0 {
-		return ""
-	}
-	var b strings.Builder
-	for i, a := range n.attrs {
-		if i > 0 {
-			b.WriteByte(' ')
+		w.WriteString(">\n")
+		for _, c := range n.children {
+			c.write(w, depth+1, value)
 		}
-		fmt.Fprintf(&b, "%s=%q", a.Name.Local, a.Value)
-	}
-	return b.String()
-}
-
-// defaultFalseAttrs are boolean attributes whose absence means false. KeePassXC
-// omits them when false while the Go encoder writes them out explicitly;
-// dropping them from both sides keeps that spelling difference from being
-// mistaken for a change in data.
-var defaultFalseAttrs = map[string]bool{
-	"Protected":  true,
-	"Compressed": true,
-}
-
-func normalizeAttrs(attrs []xml.Attr) []xml.Attr {
-	out := make([]xml.Attr, 0, len(attrs))
-	for _, a := range attrs {
-		if defaultFalseAttrs[a.Name.Local] && strings.EqualFold(a.Value, "False") {
-			continue
+		w.WriteString(indent)
+	} else {
+		text := n.text
+		if value != nil {
+			if replaced, ok := value(n); ok {
+				text = replaced
+			}
 		}
-		out = append(out, a)
+		if text == "" {
+			w.WriteString("/>\n")
+			return
+		}
+		w.WriteByte('>')
+		xml.EscapeText(w, []byte(text))
 	}
-	slices.SortFunc(out, func(a, b xml.Attr) int {
-		return strings.Compare(a.Name.Local, b.Name.Local)
-	})
-	if len(out) == 0 {
+	w.WriteString("</")
+	w.WriteString(n.name)
+	w.WriteString(">\n")
+}
+
+// walk visits the node and its descendants in document order.
+func (n *node) walk(visit func(*node)) {
+	visit(n)
+	for _, c := range n.children {
+		c.walk(visit)
+	}
+}
+
+func newNode(name, text string) *node { return &node{name: name, text: text} }
+
+// child returns the first child with the name, or nil.
+func (n *node) child(name string) *node {
+	if n == nil {
 		return nil
 	}
+	for _, c := range n.children {
+		if c.name == name {
+			return c
+		}
+	}
+	return nil
+}
+
+// path follows a chain of child names, returning nil if any is missing.
+func (n *node) path(names ...string) *node {
+	for _, name := range names {
+		n = n.child(name)
+	}
+	return n
+}
+
+// all returns every child with the name.
+func (n *node) all(name string) []*node {
+	if n == nil {
+		return nil
+	}
+	var out []*node
+	for _, c := range n.children {
+		if c.name == name {
+			out = append(out, c)
+		}
+	}
 	return out
+}
+
+// get returns the text of the named child, or "".
+func (n *node) get(name string) string {
+	if c := n.child(name); c != nil {
+		return c.text
+	}
+	return ""
+}
+
+// set gives the named child a value, adding it at the end if it is missing.
+func (n *node) set(name, value string) *node {
+	c := n.child(name)
+	if c == nil {
+		c = newNode(name, "")
+		n.children = append(n.children, c)
+	}
+	c.text = value
+	return c
+}
+
+// ensure returns the named child, adding an empty one if it is missing.
+func (n *node) ensure(name string) *node {
+	if c := n.child(name); c != nil {
+		return c
+	}
+	c := newNode(name, "")
+	n.children = append(n.children, c)
+	return c
+}
+
+// insert adds a child before the first existing child with one of the given
+// names, or at the end. It is how new elements land where KeePass clients put
+// them.
+func (n *node) insert(c *node, before ...string) {
+	i := slices.IndexFunc(n.children, func(x *node) bool { return slices.Contains(before, x.name) })
+	if i < 0 {
+		n.children = append(n.children, c)
+		return
+	}
+	n.children = slices.Insert(n.children, i, c)
+}
+
+// remove takes a child out, reporting whether it was there.
+func (n *node) remove(c *node) bool {
+	i := slices.Index(n.children, c)
+	if i < 0 {
+		return false
+	}
+	n.children = slices.Delete(n.children, i, i+1)
+	return true
+}
+
+func (n *node) attr(name string) string {
+	if n == nil {
+		return ""
+	}
+	for _, a := range n.attrs {
+		if a.Name.Local == name {
+			return a.Value
+		}
+	}
+	return ""
+}
+
+func (n *node) setAttr(name, value string) {
+	for i, a := range n.attrs {
+		if a.Name.Local == name {
+			n.attrs[i].Value = value
+			return
+		}
+	}
+	n.attrs = append(n.attrs, xml.Attr{Name: xml.Name{Local: name}, Value: value})
+}
+
+func (n *node) dropAttr(name string) {
+	n.attrs = slices.DeleteFunc(n.attrs, func(a xml.Attr) bool { return a.Name.Local == name })
+}
+
+// clone copies the node and everything below it.
+func (n *node) clone() *node {
+	c := &node{name: n.name, attrs: slices.Clone(n.attrs), text: n.text}
+	c.children = make([]*node, len(n.children))
+	for i, child := range n.children {
+		c.children[i] = child.clone()
+	}
+	return c
+}
+
+// difference returns where two trees first differ, or "" if they are the same.
+// Attribute order does not count, nor does an attribute that says false where
+// the other side leaves it out, which means the same thing.
+func difference(a, b *node, at string) string {
+	at += "/" + a.name
+	if a.name != b.name {
+		return fmt.Sprintf("%s: element %s became %s", at, a.name, b.name)
+	}
+	if !sameAttrs(a.attrs, b.attrs) {
+		return at + ": attributes differ"
+	}
+	if a.text != b.text {
+		return at + ": text differs"
+	}
+	if len(a.children) != len(b.children) {
+		return fmt.Sprintf("%s: %d children became %d", at, len(a.children), len(b.children))
+	}
+	for i := range a.children {
+		if d := difference(a.children[i], b.children[i], at); d != "" {
+			return d
+		}
+	}
+	return ""
+}
+
+func sameAttrs(a, b []xml.Attr) bool {
+	norm := func(attrs []xml.Attr) []string {
+		var out []string
+		for _, x := range attrs {
+			if strings.EqualFold(x.Value, "False") && (x.Name.Local == "Protected" || x.Name.Local == "Compressed") {
+				continue
+			}
+			out = append(out, x.Name.Local+"="+x.Value)
+		}
+		slices.Sort(out)
+		return out
+	}
+	return slices.Equal(norm(a), norm(b))
 }

@@ -100,7 +100,7 @@ func TestEnsureGroup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if again.raw != group.raw {
+	if again.n != group.n {
 		t.Error("EnsureGroup() created a duplicate group")
 	}
 }
@@ -239,7 +239,7 @@ func TestDeleteFromRecycleBinIsPermanent(t *testing.T) {
 
 	// A permanent deletion has to be recorded, or a later merge with another
 	// copy of the database would resurrect the entry.
-	if len(db.Raw().Content.Root.DeletedObjects) == 0 {
+	if len(db.deletions()) == 0 {
 		t.Error("the deletion was not recorded in DeletedObjects")
 	}
 }
@@ -312,7 +312,7 @@ func TestEmptyRecycleBin(t *testing.T) {
 	if !ok {
 		t.Fatal("the recycle bin itself was removed")
 	}
-	if n := len(bin.Raw().Entries); n != 0 {
+	if n := len(collect(bin.Entries())); n != 0 {
 		t.Errorf("the bin still holds %d entries", n)
 	}
 
@@ -445,7 +445,7 @@ func TestRestoreHistory(t *testing.T) {
 
 func TestHistoryIsPruned(t *testing.T) {
 	db := openFixture(t)
-	db.Raw().Content.Meta.HistoryMaxItems = 3
+	db.meta().set("HistoryMaxItems", "3")
 
 	entry, err := db.Entry("Work/Example")
 	if err != nil {

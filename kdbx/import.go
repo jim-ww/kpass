@@ -4,14 +4,13 @@ import (
 	"encoding/base64"
 	"encoding/csv"
 	"encoding/json"
-	"encoding/xml"
 	"fmt"
 	"io"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/jim/kpgo/otp"
-	"github.com/tobischo/gokeepasslib/v3"
 )
 
 // ImportResult reports what an import did.
@@ -67,72 +66,59 @@ func (db *DB) importXML(r io.Reader, o ImportOptions) (ImportResult, error) {
 	if err != nil {
 		return ImportResult{}, fmt.Errorf("reading the import: %w", err)
 	}
-
-	// An export spells the protection attribute differently from a database
-	// file; the parser here only knows the database spelling.
-	normalised := strings.ReplaceAll(string(data), `ProtectInMemory="True"`, `Protected="True"`)
-
-	var content gokeepasslib.DBContent
-	if err := xml.Unmarshal([]byte(normalised), &content); err != nil {
+	doc, err := parseXML(data)
+	if err != nil {
 		return ImportResult{}, fmt.Errorf("parsing the import: %w", err)
 	}
-	if content.Root == nil || len(content.Root.Groups) == 0 {
+	top := doc.path("Root", "Group")
+	if doc.name != "KeePassFile" || top == nil {
 		return ImportResult{}, fmt.Errorf("the import contains no groups")
 	}
 
 	// An export carries attachments inline in the metadata, referenced by
 	// number from the entries that use them.
-	binaries := map[int][]byte{}
-	for i := range content.Meta.Binaries {
-		b := &content.Meta.Binaries[i]
-		decoded, err := decodeXMLBinary(b)
-		if err != nil {
-			return ImportResult{}, fmt.Errorf("reading attachment %d: %w", b.ID, err)
-		}
-		binaries[b.ID] = decoded
+	binaries, err := takeXMLBinaries(doc)
+	if err != nil {
+		return ImportResult{}, err
 	}
 
 	var entries []importedEntry
-	for i := range content.Root.Groups {
-		collectImported(&content.Root.Groups[i], "", binaries, &entries)
+	for _, g := range doc.child("Root").all("Group") {
+		collectImported(g, "", binaries, &entries)
 	}
 	return db.addImported(entries, o)
 }
 
-func collectImported(g *gokeepasslib.Group, prefix string, binaries map[int][]byte, out *[]importedEntry) {
-	path := join(prefix, g.Name)
+func collectImported(g *node, prefix string, binaries []binaryData, out *[]importedEntry) {
+	path := join(prefix, g.get("Name"))
 
-	for i := range g.Entries {
-		e := &g.Entries[i]
-
-		imported := importedEntry{group: path, title: e.GetTitle()}
-		for _, v := range e.Values {
-			if v.Key == FieldTitle {
-				continue
+	for _, e := range g.all("Entry") {
+		var imported importedEntry
+		imported.group = path
+		for _, s := range e.all("String") {
+			f := fieldOf(s)
+			f.Protected = f.Protected || parseBool(s.child("Value").attr("ProtectInMemory"))
+			switch {
+			case f.Key == FieldTitle:
+				imported.title = f.Value
+			case IsTOTPField(f.Key):
+				imported.totp = f.Value
+			default:
+				imported.fields = append(imported.fields, f)
 			}
-			if IsTOTPField(v.Key) {
-				imported.totp = v.Value.Content
-				continue
-			}
-			imported.fields = append(imported.fields, Field{
-				Key:       v.Key,
-				Value:     v.Value.Content,
-				Protected: bool(v.Value.Protected.Bool),
-			})
 		}
-		for _, ref := range e.Binaries {
-			content, ok := binaries[ref.Value.ID]
-			if !ok {
+		for _, ref := range e.all("Binary") {
+			id, err := strconv.Atoi(ref.child("Value").attr("Ref"))
+			if err != nil || id < 0 || id >= len(binaries) {
 				continue
 			}
-			imported.attachments = append(imported.attachments, importedAttachment{name: ref.Name, content: content})
+			imported.attachments = append(imported.attachments, importedAttachment{name: ref.get("Key"), content: binaries[id].data})
 		}
-
 		*out = append(*out, imported)
 	}
 
-	for i := range g.Groups {
-		collectImported(&g.Groups[i], path, binaries, out)
+	for _, child := range g.all("Group") {
+		collectImported(child, path, binaries, out)
 	}
 }
 
@@ -279,19 +265,6 @@ func (db *DB) addImported(entries []importedEntry, o ImportOptions) (ImportResul
 	}
 
 	return result, nil
-}
-
-// decodeXMLBinary reads an attachment as an export carries it: base64 in the
-// XML, gzipped when the compressed flag says so.
-func decodeXMLBinary(b *gokeepasslib.Binary) ([]byte, error) {
-	content, err := base64.StdEncoding.AppendDecode(nil, b.Content)
-	if err != nil {
-		return nil, fmt.Errorf("content is not valid base64: %w", err)
-	}
-	if !bool(b.Compressed.Bool) {
-		return content, nil
-	}
-	return gunzip(content)
 }
 
 // importJSON reads the tree this program exports, which is the only format that

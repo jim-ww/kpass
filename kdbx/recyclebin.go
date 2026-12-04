@@ -1,52 +1,57 @@
 package kdbx
 
-import (
-	"fmt"
-
-	"github.com/tobischo/gokeepasslib/v3"
-	w "github.com/tobischo/gokeepasslib/v3/wrappers"
-)
+import "fmt"
 
 // RecycleBinName is the name KeePassXC gives the recycle bin when it creates it.
 const RecycleBinName = "Recycle Bin"
 
 // recycleBinIcon is the trash can in the standard KeePass icon set.
-const recycleBinIcon = 43
+const recycleBinIcon = "43"
 
 // RecycleBinEnabled reports whether deleting moves to the recycle bin instead of
 // removing outright.
-func (db *DB) RecycleBinEnabled() bool {
-	return bool(db.raw.Content.Meta.RecycleBinEnabled.Bool)
-}
+func (db *DB) RecycleBinEnabled() bool { return parseBool(db.meta().get("RecycleBinEnabled")) }
 
 // SetRecycleBinEnabled turns the recycle bin on or off. Turning it off does not
 // empty an existing bin.
 func (db *DB) SetRecycleBinEnabled(enabled bool) {
-	db.raw.Content.Meta.RecycleBinEnabled = w.NewBoolWrapper(enabled)
-	db.raw.Content.Meta.RecycleBinChanged = ptr(w.Now())
+	db.meta().set("RecycleBinEnabled", formatBool(enabled))
+	db.meta().set("RecycleBinChanged", db.timeText(now()))
 }
 
 // RecycleBin returns the recycle bin group if the database has one.
 func (db *DB) RecycleBin() (*Group, bool) {
-	uuid := db.raw.Content.Meta.RecycleBinUUID
+	uuid := parseUUID(db.meta().get("RecycleBinUUID"))
 	if uuid.IsZero() {
 		return nil, false
 	}
+	return db.groupByUUID(uuid)
+}
 
+func (db *DB) groupByUUID(uuid UUID) (*Group, bool) {
 	root, err := db.Root()
 	if err != nil {
 		return nil, false
 	}
-	return findGroupByUUID(root, uuid)
+	var find func(*Group) (*Group, bool)
+	find = func(g *Group) (*Group, bool) {
+		if g.UUID() == uuid {
+			return g, true
+		}
+		for child := range g.Groups() {
+			if found, ok := find(child); ok {
+				return found, true
+			}
+		}
+		return nil, false
+	}
+	return find(root)
 }
 
-func findGroupByUUID(g *Group, uuid gokeepasslib.UUID) (*Group, bool) {
-	if g.raw.UUID == uuid {
-		return g, true
-	}
-	for child := range g.Groups() {
-		if found, ok := findGroupByUUID(child, uuid); ok {
-			return found, true
+func (db *DB) entryByUUID(uuid UUID) (*Entry, bool) {
+	for entry := range db.Entries() {
+		if entry.UUID() == uuid {
+			return entry, true
 		}
 	}
 	return nil, false
@@ -58,7 +63,6 @@ func (db *DB) ensureRecycleBin() (*Group, error) {
 	if bin, ok := db.RecycleBin(); ok {
 		return bin, nil
 	}
-
 	root, err := db.Root()
 	if err != nil {
 		return nil, err
@@ -67,20 +71,17 @@ func (db *DB) ensureRecycleBin() (*Group, error) {
 	if err != nil {
 		return nil, err
 	}
-	bin.raw.IconID = recycleBinIcon
-	bin.raw.EnableAutoType = w.NewNullableBoolWrapper(false)
-	bin.raw.EnableSearching = w.NewNullableBoolWrapper(false)
+	bin.n.set("IconID", recycleBinIcon)
+	bin.n.set("EnableAutoType", "false")
+	bin.n.set("EnableSearching", "false")
 
-	db.raw.Content.Meta.RecycleBinUUID = bin.raw.UUID
-	db.raw.Content.Meta.RecycleBinChanged = ptr(w.Now())
+	db.meta().set("RecycleBinUUID", bin.UUID().xml())
+	db.meta().set("RecycleBinChanged", db.timeText(now()))
 	return bin, nil
 }
 
 // InRecycleBin reports whether the entry is in the recycle bin or below it.
-func (e *Entry) InRecycleBin() bool {
-	bin, ok := e.db.RecycleBin()
-	return ok && bin.contains(e.group)
-}
+func (e *Entry) InRecycleBin() bool { return e.group.InRecycleBin() }
 
 // InRecycleBin reports whether the group is the recycle bin or below it.
 func (g *Group) InRecycleBin() bool {
@@ -96,7 +97,6 @@ func (db *DB) Delete(e *Entry) error {
 	if !db.RecycleBinEnabled() || e.InRecycleBin() {
 		return db.DeletePermanently(e)
 	}
-
 	bin, err := db.ensureRecycleBin()
 	if err != nil {
 		return err
@@ -107,15 +107,10 @@ func (db *DB) Delete(e *Entry) error {
 // DeletePermanently removes an entry outright, recording it as deleted so that
 // merging with another copy of the database does not bring it back.
 func (db *DB) DeletePermanently(e *Entry) error {
-	// The identifier has to be taken before the removal: deleting from the
-	// slice zeroes the slot the handle points at.
-	uuid := e.raw.UUID
-
-	if err := e.group.removeEntry(uuid); err != nil {
-		return err
+	if !e.group.n.remove(e.n) {
+		return fmt.Errorf("entry is no longer in group %q", e.group.Path())
 	}
-	db.recordDeletion(uuid)
-	e.raw = nil
+	db.recordDeletion(e.UUID())
 	return nil
 }
 
@@ -125,13 +120,9 @@ func (db *DB) DeleteGroup(g *Group) error {
 	if g.parent == nil {
 		return fmt.Errorf("the root group cannot be deleted")
 	}
-	if bin, ok := db.RecycleBin(); ok && bin.raw == g.raw {
-		return db.deleteGroupPermanently(g)
-	}
 	if !db.RecycleBinEnabled() || g.InRecycleBin() {
 		return db.deleteGroupPermanently(g)
 	}
-
 	bin, err := db.ensureRecycleBin()
 	if err != nil {
 		return err
@@ -140,63 +131,56 @@ func (db *DB) DeleteGroup(g *Group) error {
 }
 
 func (db *DB) deleteGroupPermanently(g *Group) error {
-	if bin, ok := db.RecycleBin(); ok && bin.raw == g.raw {
-		db.raw.Content.Meta.RecycleBinUUID = gokeepasslib.UUID{}
-		db.raw.Content.Meta.RecycleBinChanged = ptr(w.Now())
+	if bin, ok := db.RecycleBin(); ok && bin.n == g.n {
+		db.meta().set("RecycleBinUUID", UUID{}.xml())
+		db.meta().set("RecycleBinChanged", db.timeText(now()))
 	}
-
 	for e := range g.Walk() {
-		db.recordDeletion(e.raw.UUID)
+		db.recordDeletion(e.UUID())
 	}
-	db.recordGroupDeletions(g)
-
-	return g.parent.removeGroup(g.raw.UUID)
-}
-
-func (db *DB) recordGroupDeletions(g *Group) {
-	db.recordDeletion(g.raw.UUID)
-	for child := range g.Groups() {
-		db.recordGroupDeletions(child)
+	var groups func(*Group)
+	groups = func(g *Group) {
+		db.recordDeletion(g.UUID())
+		for child := range g.Groups() {
+			groups(child)
+		}
 	}
+	groups(g)
+	if !g.parent.n.remove(g.n) {
+		return fmt.Errorf("group is no longer in %q", g.parent.Path())
+	}
+	return nil
 }
 
 // EmptyRecycleBin permanently removes everything in the recycle bin, keeping the
-// bin itself.
+// bin itself, and reports how many entries and groups went.
 func (db *DB) EmptyRecycleBin() (int, error) {
 	bin, ok := db.RecycleBin()
 	if !ok {
 		return 0, nil
 	}
-
 	removed := 0
-	for {
-		child, ok := firstChild(bin)
-		if !ok {
-			break
-		}
+	for _, child := range collect(bin.Groups()) {
 		if err := db.deleteGroupPermanently(child); err != nil {
 			return removed, err
 		}
 		removed++
 	}
-	for len(bin.raw.Entries) > 0 {
-		db.recordDeletion(bin.raw.Entries[0].UUID)
-		bin.raw.Entries = bin.raw.Entries[1:]
+	for _, e := range collect(bin.Entries()) {
+		if err := db.DeletePermanently(e); err != nil {
+			return removed, err
+		}
 		removed++
 	}
 	return removed, nil
 }
 
-func firstChild(g *Group) (*Group, bool) {
-	for child := range g.Groups() {
-		return child, true
-	}
-	return nil, false
-}
-
-func (db *DB) recordDeletion(uuid gokeepasslib.UUID) {
-	db.raw.Content.Root.DeletedObjects = append(db.raw.Content.Root.DeletedObjects,
-		gokeepasslib.DeletedObjectData{UUID: uuid, DeletionTime: ptr(w.Now())})
+func (db *DB) recordDeletion(uuid UUID) {
+	d := newNode("DeletedObject", "")
+	d.set("UUID", uuid.xml())
+	d.set("DeletionTime", db.timeText(now()))
+	list := db.doc.ensure("Root").ensure("DeletedObjects")
+	list.children = append(list.children, d)
 }
 
 // Restore moves an entry out of the recycle bin, back to the group it was
@@ -206,7 +190,6 @@ func (db *DB) Restore(e *Entry) error {
 	if !e.InRecycleBin() {
 		return fmt.Errorf("entry %q is not in the recycle bin", e.Path())
 	}
-
 	dst, err := db.Root()
 	if err != nil {
 		return err
@@ -220,12 +203,18 @@ func (db *DB) Restore(e *Entry) error {
 // PreviousParent returns the group an entry was in before it was last moved,
 // when the database records one.
 func (e *Entry) PreviousParent() (*Group, bool) {
-	if e.raw.PreviousParentGroup == nil || e.raw.PreviousParentGroup.IsZero() {
+	uuid := parseUUID(e.n.get("PreviousParentGroup"))
+	if uuid.IsZero() {
 		return nil, false
 	}
-	root, err := e.db.Root()
-	if err != nil {
-		return nil, false
+	return e.db.groupByUUID(uuid)
+}
+
+// collect gathers a sequence first, for loops that change what it walks.
+func collect[T any](seq func(func(T) bool)) []T {
+	var out []T
+	for v := range seq {
+		out = append(out, v)
 	}
-	return findGroupByUUID(root, *e.raw.PreviousParentGroup)
+	return out
 }

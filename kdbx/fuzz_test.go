@@ -1,6 +1,7 @@
 package kdbx
 
 import (
+	"bytes"
 	"os"
 	"testing"
 )
@@ -58,9 +59,15 @@ func FuzzParseXML(f *testing.F) {
 		if err != nil {
 			return
 		}
-		// Comparing a document with itself must find nothing and not panic.
-		if diffs := compare(node, node); len(diffs) != 0 {
-			t.Errorf("a document differs from itself: %v", diffs)
+		// A document must survive being written out and read back.
+		var out bytes.Buffer
+		node.write(&out, 0, nil)
+		again, err := parseXML(out.Bytes())
+		if err != nil {
+			t.Fatalf("a written document does not parse: %v\n%s", err, out.Bytes())
+		}
+		if d := difference(node, again, ""); d != "" {
+			t.Errorf("a document changed on a round trip: %s", d)
 		}
 	})
 }

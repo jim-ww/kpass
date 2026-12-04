@@ -291,7 +291,4 @@ func (r *runner) describe(db *kdbx.DB) {
 		entries, groups = root.Count()
 	}
 	fmt.Fprintf(w, "entries: %d\ngroups: %d\n", entries, groups)
-	if f := db.Fidelity(); f.Lossy() {
-		fmt.Fprintf(w, "\nkpgo cannot write this database back without changing it:\n%s\n", f.Summary(10))
-	}
 }

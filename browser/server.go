@@ -359,8 +359,7 @@ func databaseHash(db *kdbx.DB) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	uuid := root.Raw().UUID
-	sum := sha256.Sum256([]byte(hex.EncodeToString(uuid[:]) + db.Name()))
+	sum := sha256.Sum256([]byte(root.UUID().String() + db.Name()))
 	return hex.EncodeToString(sum[:]), nil
 }
 

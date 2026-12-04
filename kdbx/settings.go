@@ -4,28 +4,25 @@ import (
 	"crypto/rand"
 	"fmt"
 	"time"
-
-	"github.com/tobischo/gokeepasslib/v3"
-	w "github.com/tobischo/gokeepasslib/v3/wrappers"
 )
 
 // Name returns the database's name, which KeePassXC shows in its title bar and
 // its unlock dialog.
-func (db *DB) Name() string { return db.raw.Content.Meta.DatabaseName }
+func (db *DB) Name() string { return db.meta().get("DatabaseName") }
 
 // SetName changes the database's name.
 func (db *DB) SetName(name string) {
-	db.raw.Content.Meta.DatabaseName = name
-	db.raw.Content.Meta.DatabaseNameChanged = ptr(w.Now())
+	db.meta().set("DatabaseName", name)
+	db.meta().set("DatabaseNameChanged", db.timeText(now()))
 }
 
 // Description returns the database's description.
-func (db *DB) Description() string { return db.raw.Content.Meta.DatabaseDescription }
+func (db *DB) Description() string { return db.meta().get("DatabaseDescription") }
 
 // SetDescription changes the database's description.
 func (db *DB) SetDescription(description string) {
-	db.raw.Content.Meta.DatabaseDescription = description
-	db.raw.Content.Meta.DatabaseDescriptionChanged = ptr(w.Now())
+	db.meta().set("DatabaseDescription", description)
+	db.meta().set("DatabaseDescriptionChanged", db.timeText(now()))
 }
 
 // SetCredentials replaces what unlocks the database.
@@ -47,7 +44,7 @@ func (db *DB) SetCredentials(creds Credentials) error {
 	if db.keys.keys != nil {
 		db.keys.keys.PutComposite(db.path, composite)
 	}
-	db.raw.Content.Meta.MasterKeyChanged = ptr(w.Now())
+	db.meta().set("MasterKeyChanged", db.timeText(now()))
 	return nil
 }
 
@@ -120,49 +117,14 @@ func (db *DB) Upgrade(version string) error {
 		return fmt.Errorf("cannot move a KDBX %s database back to %s: the older format cannot hold everything the newer one can", db.Version(), version)
 	}
 
-	wasKDBX3 := !db.header.isKDBX4()
-	db.header.major, db.header.minor = target[0], target[1]
-
-	if wasKDBX3 {
-		// KDBX 4 keeps attachments and the protected value key in an inner
-		// header, and derives the key with a real KDF rather than repeated AES.
+	if !db.header.isKDBX4() {
+		// KDBX 4 derives the key with a real KDF rather than repeated AES.
+		// Attachments and the protected value stream move to the inner header
+		// when the file is next written.
 		db.header.kdf = newKDFParams(KDFArgon2d, 0, 0, 0)
-
-		key := make([]byte, 64)
-		if _, err := rand.Read(key); err != nil {
-			return fmt.Errorf("generating the protected value key: %w", err)
-		}
-		binaries := db.raw.Content.Meta.Binaries
-		db.raw.Content.Meta.Binaries = nil
-		db.raw.Content.InnerHeader = &gokeepasslib.InnerHeader{
-			InnerRandomStreamID:  innerStreamChaCha20,
-			InnerRandomStreamKey: key,
-			Binaries:             convertBinariesToKDBX4(binaries),
-		}
 	}
-
-	db.raw.Header.Signature.MajorVersion = db.header.major
-	db.raw.Header.Signature.MinorVersion = db.header.minor
-	db.syncBridge()
+	db.header.major, db.header.minor = target[0], target[1]
 	return nil
-}
-
-// convertBinariesToKDBX4 re-encodes attachments from the base64 form the XML
-// carries into the raw form the inner header carries.
-func convertBinariesToKDBX4(binaries gokeepasslib.Binaries) gokeepasslib.Binaries {
-	out := make(gokeepasslib.Binaries, 0, len(binaries))
-	for _, b := range binaries {
-		content, err := decodeXMLBinary(&b)
-		if err != nil {
-			continue
-		}
-		out = append(out, gokeepasslib.Binary{
-			ID:         b.ID,
-			Content:    content,
-			Compressed: w.NewBoolWrapper(false),
-		})
-	}
-	return out
 }
 
 // BenchmarkKDF reports the cost setting that makes unlocking take about as long

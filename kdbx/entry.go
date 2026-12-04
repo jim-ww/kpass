@@ -3,11 +3,9 @@ package kdbx
 import (
 	"iter"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
-
-	"github.com/tobischo/gokeepasslib/v3"
-	w "github.com/tobischo/gokeepasslib/v3/wrappers"
 )
 
 // The field names KeePass gives special meaning to. Everything else in an entry
@@ -33,9 +31,6 @@ type Field struct {
 // than a custom one.
 func (f Field) Standard() bool { return slices.Contains(standardFields, f.Key) }
 
-// Raw exposes the underlying entry.
-func (e *Entry) Raw() *gokeepasslib.Entry { return e.raw }
-
 // Group returns the group the entry belongs to.
 func (e *Entry) Group() *Group { return e.group }
 
@@ -43,7 +38,7 @@ func (e *Entry) Group() *Group { return e.group }
 func (e *Entry) Path() string { return join(e.group.Path(), e.Title()) }
 
 // UUID returns the entry's stable identifier.
-func (e *Entry) UUID() gokeepasslib.UUID { return e.raw.UUID }
+func (e *Entry) UUID() UUID { return parseUUID(e.n.get("UUID")) }
 
 func (e *Entry) Title() string    { return e.Field(FieldTitle) }
 func (e *Entry) Username() string { return e.Field(FieldUsername) }
@@ -51,117 +46,130 @@ func (e *Entry) Password() string { return e.Field(FieldPassword) }
 func (e *Entry) URL() string      { return e.Field(FieldURL) }
 func (e *Entry) Notes() string    { return e.Field(FieldNotes) }
 
+// field returns the String element holding a field, or nil.
+func (e *Entry) field(key string) *node {
+	for _, s := range e.n.all("String") {
+		if s.get("Key") == key {
+			return s
+		}
+	}
+	return nil
+}
+
 // Field returns the value of a field, or "" if the entry does not have it.
 func (e *Entry) Field(key string) string {
-	if i := e.raw.GetIndex(key); i >= 0 {
-		return e.raw.Values[i].Value.Content
+	if s := e.field(key); s != nil {
+		return s.get("Value")
 	}
 	return ""
 }
 
 // HasField reports whether the field exists, which is not the same as it having
 // a non-empty value.
-func (e *Entry) HasField(key string) bool { return e.raw.GetIndex(key) >= 0 }
+func (e *Entry) HasField(key string) bool { return e.field(key) != nil }
 
 // Fields iterates the entry's fields, the five KeePass standard ones first in
 // their conventional order and the custom fields after them in storage order.
 func (e *Entry) Fields() iter.Seq[Field] {
 	return func(yield func(Field) bool) {
 		for _, key := range standardFields {
-			if i := e.raw.GetIndex(key); i >= 0 && !yield(fieldAt(e.raw.Values[i])) {
+			if s := e.field(key); s != nil && !yield(fieldOf(s)) {
 				return
 			}
 		}
-		for _, v := range e.raw.Values {
-			if slices.Contains(standardFields, v.Key) {
-				continue
-			}
-			if !yield(fieldAt(v)) {
+		for _, s := range e.n.all("String") {
+			if f := fieldOf(s); !f.Standard() && !yield(f) {
 				return
 			}
 		}
 	}
 }
 
-func fieldAt(v gokeepasslib.ValueData) Field {
-	return Field{Key: v.Key, Value: v.Value.Content, Protected: bool(v.Value.Protected.Bool)}
+func fieldOf(s *node) Field {
+	f := Field{Key: s.get("Key")}
+	if v := s.child("Value"); v != nil {
+		f.Value, f.Protected = v.text, parseBool(v.attr("Protected"))
+	}
+	return f
 }
 
 // SetField sets a field's value, creating it if necessary, and records the
-// modification time. A new custom field inherits the protection of the field it
-// replaces, or is unprotected if it is new; use SetProtectedField to add a
-// field whose value should be encrypted in the file.
+// modification time. A new field follows the database's protection setting
+// for it; use SetProtectedField to add a field whose value is encrypted in the
+// file.
 func (e *Entry) SetField(key, value string) {
-	if i := e.raw.GetIndex(key); i >= 0 {
-		e.raw.Values[i].Value.Content = value
+	if s := e.field(key); s != nil {
+		s.ensure("Value").text = value
 		e.touch()
 		return
 	}
-	e.setField(key, value, e.defaultProtection(key))
+	e.addField(key, value, e.defaultProtection(key))
 }
 
 // SetProtectedField sets a field and marks it for encryption in the file.
 func (e *Entry) SetProtectedField(key, value string) {
-	if i := e.raw.GetIndex(key); i >= 0 {
-		e.raw.Values[i].Value.Content = value
-		e.raw.Values[i].Value.Protected = w.NewBoolWrapper(true)
+	if s := e.field(key); s != nil {
+		v := s.ensure("Value")
+		v.text = value
+		v.setAttr("Protected", "True")
 		e.touch()
 		return
 	}
-	e.setField(key, value, true)
+	e.addField(key, value, true)
 }
 
-func (e *Entry) setField(key, value string, protected bool) {
-	e.raw.Values = append(e.raw.Values, gokeepasslib.ValueData{
-		Key:   key,
-		Value: gokeepasslib.V{Content: value, Protected: w.NewBoolWrapper(protected)},
-	})
+func (e *Entry) addField(key, value string, protected bool) {
+	s := newNode("String", "")
+	s.set("Key", key)
+	v := s.set("Value", value)
+	if protected {
+		v.setAttr("Protected", "True")
+	}
+	e.n.insert(s, "Binary", "AutoType", "History")
 	e.touch()
 }
 
 // defaultProtection follows the database's memory protection settings, which is
 // what decides whether KeePassXC stores a standard field encrypted.
 func (e *Entry) defaultProtection(key string) bool {
-	p := e.db.raw.Content.Meta.MemoryProtection
-	switch key {
-	case FieldTitle:
-		return bool(p.ProtectTitle.Bool)
-	case FieldUsername:
-		return bool(p.ProtectUserName.Bool)
-	case FieldPassword:
-		return bool(p.ProtectPassword.Bool)
-	case FieldURL:
-		return bool(p.ProtectURL.Bool)
-	case FieldNotes:
-		return bool(p.ProtectNotes.Bool)
-	default:
+	if !slices.Contains(standardFields, key) {
 		return false
 	}
+	return parseBool(e.db.meta().path("MemoryProtection").get("Protect" + key))
 }
 
 // RemoveField deletes a field. It reports whether the field existed.
 func (e *Entry) RemoveField(key string) bool {
-	i := e.raw.GetIndex(key)
-	if i < 0 {
+	s := e.field(key)
+	if s == nil {
 		return false
 	}
-	e.raw.Values = slices.Delete(e.raw.Values, i, i+1)
+	e.n.remove(s)
 	e.touch()
 	return true
 }
 
+func (e *Entry) times() *node { return e.n.ensure("Times") }
+
+func (e *Entry) time(name string) time.Time {
+	t, _ := parseTime(e.times().get(name))
+	return t
+}
+
+func (e *Entry) setTime(name string, t time.Time) { e.times().set(name, e.db.timeText(t)) }
+
 // Created returns when the entry was created.
-func (e *Entry) Created() time.Time { return timeOf(e.raw.Times.CreationTime) }
+func (e *Entry) Created() time.Time { return e.time("CreationTime") }
 
 // Modified returns when the entry was last changed.
-func (e *Entry) Modified() time.Time { return timeOf(e.raw.Times.LastModificationTime) }
+func (e *Entry) Modified() time.Time { return e.time("LastModificationTime") }
 
 // Expires returns the entry's expiry time and whether it has one at all.
 func (e *Entry) Expires() (time.Time, bool) {
-	if !bool(e.raw.Times.Expires.Bool) {
+	if !parseBool(e.times().get("Expires")) {
 		return time.Time{}, false
 	}
-	return timeOf(e.raw.Times.ExpiryTime), true
+	return e.time("ExpiryTime"), true
 }
 
 // Expired reports whether the entry has an expiry time that has passed.
@@ -171,25 +179,13 @@ func (e *Entry) Expired() bool {
 }
 
 // touch records that the entry was modified now.
-func (e *Entry) touch() {
-	now := w.Now()
-	e.raw.Times.LastModificationTime = &now
-}
-
-func timeOf(t *w.TimeWrapper) time.Time {
-	if t == nil {
-		return time.Time{}
-	}
-	return t.Time
-}
+func (e *Entry) touch() { e.setTime("LastModificationTime", now()) }
 
 // Tags returns the entry's tags. KeePass stores them as one semicolon
 // separated string; they are easier to work with as a list.
 func (e *Entry) Tags() []string {
-	raw := strings.FieldsFunc(e.raw.Tags, func(r rune) bool { return r == ';' || r == ',' })
-
-	tags := make([]string, 0, len(raw))
-	for _, tag := range raw {
+	var tags []string
+	for _, tag := range strings.FieldsFunc(e.n.get("Tags"), func(r rune) bool { return r == ';' || r == ',' }) {
 		if trimmed := strings.TrimSpace(tag); trimmed != "" {
 			tags = append(tags, trimmed)
 		}
@@ -199,13 +195,13 @@ func (e *Entry) Tags() []string {
 
 // SetTags replaces the entry's tags.
 func (e *Entry) SetTags(tags []string) {
-	cleaned := make([]string, 0, len(tags))
+	var cleaned []string
 	for _, tag := range tags {
 		if trimmed := strings.TrimSpace(tag); trimmed != "" && !slices.Contains(cleaned, trimmed) {
 			cleaned = append(cleaned, trimmed)
 		}
 	}
-	e.raw.Tags = strings.Join(cleaned, ";")
+	e.n.set("Tags", strings.Join(cleaned, ";"))
 	e.touch()
 }
 
@@ -218,24 +214,20 @@ func (e *Entry) HasTag(tag string) bool {
 }
 
 // Icon returns the entry's icon number in the standard KeePass icon set.
-func (e *Entry) Icon() int64 { return e.raw.IconID }
-
-// SetIcon changes the entry's icon.
-func (e *Entry) SetIcon(icon int64) {
-	e.raw.IconID = icon
-	e.touch()
+func (e *Entry) Icon() int64 {
+	n, _ := strconv.ParseInt(e.n.get("IconID"), 10, 64)
+	return n
 }
 
 // SetExpiry makes the entry expire at a time.
 func (e *Entry) SetExpiry(at time.Time) {
-	stamp := wrapTime(at)
-	e.raw.Times.ExpiryTime = &stamp
-	e.raw.Times.Expires = w.NewBoolWrapper(true)
+	e.setTime("ExpiryTime", at)
+	e.times().set("Expires", "True")
 	e.touch()
 }
 
 // ClearExpiry makes the entry not expire.
 func (e *Entry) ClearExpiry() {
-	e.raw.Times.Expires = w.NewBoolWrapper(false)
+	e.times().set("Expires", "False")
 	e.touch()
 }

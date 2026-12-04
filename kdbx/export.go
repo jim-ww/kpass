@@ -1,17 +1,14 @@
 package kdbx
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
 	"io"
 	"strconv"
-	"strings"
 	"time"
-
-	"github.com/tobischo/gokeepasslib/v3"
-	w "github.com/tobischo/gokeepasslib/v3/wrappers"
 )
 
 // Format is an export or import file format.
@@ -51,57 +48,33 @@ const xmlExportDeclaration = `<?xml version="1.0" encoding="UTF-8" standalone="y
 // exportXML writes the KeePass XML that KeePassXC's own XML export produces, so
 // the result can be imported by KeePassXC and by KeePass itself.
 func (db *DB) exportXML(w io.Writer) error {
-	// KDBX 4 keeps attachments outside the XML; an export has to carry them
-	// inside it, the way KDBX 3.1 does.
-	restore := db.inlineBinaries()
-	defer restore()
+	doc := db.doc.clone()
 
-	content, err := contentXML(db.raw)
-	if err != nil {
-		return err
-	}
+	// The values go out in plaintext, and the attribute that marks them for
+	// protection is spelled differently outside a database file.
+	doc.walk(func(n *node) {
+		if parseBool(n.attr("Protected")) {
+			n.dropAttr("Protected")
+			n.setAttr("ProtectInMemory", "True")
+		}
+	})
 
-	// The values are already in plaintext here, and the attribute that marks
-	// them for protection is spelled differently outside a database file.
-	out := strings.ReplaceAll(string(content), `<Value Protected="True">`, `<Value ProtectInMemory="True">`)
+	// KDBX 4 keeps attachments outside the XML; an export carries them inside.
+	plain := make([]binaryData, len(db.binaries))
+	for i, b := range db.binaries {
+		plain[i] = binaryData{data: b.data}
+	}
+	meta := doc.ensure("Meta")
+	if hash := meta.child("HeaderHash"); hash != nil {
+		meta.remove(hash)
+	}
+	meta.insert(xmlBinaries(plain), "CustomData")
 
-	if _, err := io.WriteString(w, xmlExportDeclaration); err != nil {
-		return fmt.Errorf("writing the export: %w", err)
-	}
-	if _, err := io.WriteString(w, out); err != nil {
-		return fmt.Errorf("writing the export: %w", err)
-	}
-	_, err = io.WriteString(w, "\n")
+	var out bytes.Buffer
+	out.WriteString(xmlExportDeclaration)
+	doc.write(&out, 0, nil)
+	_, err := w.Write(out.Bytes())
 	return err
-}
-
-// inlineBinaries temporarily moves KDBX 4 attachments into the metadata section
-// where the XML can carry them, and returns a function that puts things back.
-func (db *DB) inlineBinaries() func() {
-	if !db.header.isKDBX4() {
-		return func() {}
-	}
-
-	previous := db.raw.Content.Meta.Binaries
-	inline := make(gokeepasslib.Binaries, 0, len(db.raw.Content.InnerHeader.Binaries))
-	for _, b := range db.raw.Content.InnerHeader.Binaries {
-		content, err := db.binaryBytes(&b)
-		if err != nil {
-			continue
-		}
-		compressed, err := gzipBytes(content)
-		if err != nil {
-			continue
-		}
-		inline = append(inline, gokeepasslib.Binary{
-			ID:         b.ID,
-			Content:    []byte(base64.StdEncoding.EncodeToString(compressed)),
-			Compressed: w.NewBoolWrapper(true),
-		})
-	}
-
-	db.raw.Content.Meta.Binaries = inline
-	return func() { db.raw.Content.Meta.Binaries = previous }
 }
 
 // csvHeader matches KeePassXC's CSV export, so the two are interchangeable.
@@ -137,7 +110,7 @@ func (db *DB) exportCSV(w io.Writer) error {
 			entry.URL(),
 			entry.Notes(),
 			totp,
-			strconv.FormatInt(entry.raw.IconID, 10),
+			strconv.FormatInt(entry.Icon(), 10),
 			formatCSVTime(entry.Modified()),
 			formatCSVTime(entry.Created()),
 		}
@@ -212,13 +185,13 @@ func (db *DB) exportJSON(w io.Writer) error {
 	return enc.Encode(jsonDatabase{
 		Name:        db.Name(),
 		Description: db.Description(),
-		Generator:   db.raw.Content.Meta.Generator,
+		Generator:   db.meta().get("Generator"),
 		Root:        tree,
 	})
 }
 
 func jsonGroupOf(g *Group) (*jsonGroup, error) {
-	out := &jsonGroup{Name: g.Name(), Path: g.Path(), Notes: g.raw.Notes}
+	out := &jsonGroup{Name: g.Name(), Path: g.Path(), Notes: g.Notes()}
 
 	for entry := range g.Entries() {
 		converted, err := jsonEntryOf(entry)

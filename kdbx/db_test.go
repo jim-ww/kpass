@@ -9,8 +9,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-
-	"github.com/tobischo/gokeepasslib/v3"
 )
 
 // testdata/keepassxc.kdbx was written by KeePassXC 2.7.12 and contains nested
@@ -52,16 +50,16 @@ func TestOpen(t *testing.T) {
 	}
 
 	entry := findEntry(t, db, "Example")
-	if got, want := entry.GetPassword(), "s3cret"; got != want {
+	if got, want := entry.Password(), "s3cret"; got != want {
 		t.Errorf("password = %q, want %q", got, want)
 	}
-	if got, want := entry.GetContent("UserName"), "alice2"; got != want {
+	if got, want := entry.Username(), "alice2"; got != want {
 		t.Errorf("username = %q, want %q", got, want)
 	}
-	if len(entry.Histories) == 0 || len(entry.Histories[0].Entries) == 0 {
+	if len(entry.History()) == 0 {
 		t.Error("entry history was not preserved")
 	}
-	if len(entry.Binaries) == 0 {
+	if attachments, _ := entry.Attachments(); len(attachments) == 0 {
 		t.Error("entry attachment was not preserved")
 	}
 }
@@ -73,31 +71,38 @@ func TestOpenWrongPassword(t *testing.T) {
 	}
 }
 
-// TestFidelityOfRealDatabase is the guard against the failure this program most
-// needs to avoid: writing back a KeePassXC database and losing the parts of it
-// the Go model does not know about. Differences that only add empty elements or
-// reorder siblings are tolerated; anything that drops or alters existing data
-// fails the test.
-func TestFidelityOfRealDatabase(t *testing.T) {
+// TestRoundTripKeepsEverything is the guard against the failure this program
+// most needs to avoid: writing back a KeePassXC database and losing the parts
+// of it kpgo does not know about. The fixture holds custom data, history,
+// attachments and a recycle bin; after a save every element of it must still
+// be there, and so must one no KeePass client has heard of.
+func TestRoundTripKeepsEverything(t *testing.T) {
 	db := openFixture(t)
-	f := db.Fidelity()
+	db.meta().set("SomethingFromTheFuture", "kept")
+	before := db.doc.clone()
 
-	for _, d := range f.Differences {
-		if d.Kind.destructive() {
-			t.Errorf("re-encoding would lose data: %s", d)
-		}
+	if err := db.Save(); err != nil {
+		t.Fatal(err)
 	}
-	if f.Lossy() {
-		t.Fatal("fixture is lossy; saving it must be refused")
+	reopened, err := Open(db.Path(), creds())
+	if err != nil {
+		t.Fatal(err)
 	}
-	t.Logf("tolerated differences:\n%s", f.Summary(10))
+	// Saving respells times for the version and nothing else.
+	respellTimes(before, reopened.header.isKDBX4())
+	if d := difference(before, reopened.doc, ""); d != "" {
+		t.Errorf("the saved database differs from the one opened: %s", d)
+	}
+	if got := reopened.meta().get("SomethingFromTheFuture"); got != "kept" {
+		t.Errorf("an unknown element became %q", got)
+	}
 }
 
 func TestSaveRoundTrip(t *testing.T) {
 	db := openFixture(t)
 
 	entry := findEntry(t, db, "Example")
-	entry.Values[entry.GetPasswordIndex()].Value.Content = "rotated"
+	entry.SetField(FieldPassword, "rotated")
 
 	if err := db.Save(); err != nil {
 		t.Fatalf("Save() = %v", err)
@@ -107,13 +112,12 @@ func TestSaveRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reopening saved database: %v", err)
 	}
-	if got, want := findEntry(t, reopened, "Example").GetPassword(), "rotated"; got != want {
+	if got, want := findEntry(t, reopened, "Example").Password(), "rotated"; got != want {
 		t.Errorf("password after save = %q, want %q", got, want)
 	}
-	// The in-memory database has to survive its own encoding: the encoder locks
-	// protected values, and failing to unlock them again leaves every password
-	// unreadable ciphertext.
-	if got, want := findEntry(t, db, "Example").GetPassword(), "rotated"; got != want {
+	// The in-memory database has to survive its own encoding: protected values
+	// go out encrypted, but must stay plaintext in memory.
+	if got, want := findEntry(t, db, "Example").Password(), "rotated"; got != want {
 		t.Errorf("password in memory after save = %q, want %q", got, want)
 	}
 
@@ -149,21 +153,6 @@ func TestSaveRefusesExternallyModifiedFile(t *testing.T) {
 	}
 	if string(data) != "clobbered by someone else" {
 		t.Error("refused save still modified the file")
-	}
-}
-
-func TestSaveRefusesLossyDatabase(t *testing.T) {
-	db := openFixture(t)
-	db.fidelity.Differences = append(db.fidelity.Differences, Difference{
-		Kind: DiffMissing,
-		Path: "KeePassFile/Meta/Invented",
-	})
-
-	if err := db.Save(); !errors.Is(err, ErrLossy) {
-		t.Fatalf("Save() = %v, want ErrLossy", err)
-	}
-	if err := db.Save(AllowLossy()); err != nil {
-		t.Fatalf("Save(AllowLossy()) = %v", err)
 	}
 }
 
@@ -231,14 +220,11 @@ func listBackups(t *testing.T, dir string) []string {
 	return names
 }
 
-// findEntry locates an entry by title, returning a pointer into the live
-// database so that a test can modify it.
-func findEntry(t *testing.T, db *DB, title string) *gokeepasslib.Entry {
+// findEntry locates an entry by title anywhere in the database.
+func findEntry(t *testing.T, db *DB, title string) *Entry {
 	t.Helper()
-
-	groups := db.Raw().Content.Root.Groups
-	for i := range groups {
-		if e := searchGroup(&groups[i], title); e != nil {
+	for e := range db.Entries() {
+		if e.Title() == title {
 			return e
 		}
 	}
@@ -246,22 +232,6 @@ func findEntry(t *testing.T, db *DB, title string) *gokeepasslib.Entry {
 	return nil
 }
 
-func searchGroup(g *gokeepasslib.Group, title string) *gokeepasslib.Entry {
-	for i := range g.Entries {
-		if g.Entries[i].GetTitle() == title {
-			return &g.Entries[i]
-		}
-	}
-	for i := range g.Groups {
-		if e := searchGroup(&g.Groups[i], title); e != nil {
-			return e
-		}
-	}
-	return nil
-}
-
-// assertKeePassXCReads checks the saved file against KeePassXC itself, which is
-// the only authority on whether the output is a valid database.
 func assertKeePassXCReads(t *testing.T, path, entry, wantPassword string) {
 	t.Helper()
 
