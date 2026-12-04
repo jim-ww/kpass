@@ -32,7 +32,6 @@ Settings worth knowing about:
   clipboard.timeout       how long a copied value stays on the clipboard
   agent.timeout           how long the agent keeps the keys with nothing
                           happening; 0 never forgets
-  audit.min-entropy       bits of entropy below which a password is weak
   browser.enabled         the browser integration takes over the socket
                           KeePassXC uses, so it is off until asked for
   browser.approve-command run to confirm each browser request; it gets
@@ -100,9 +99,6 @@ const exampleConfig = `{
   },
   "agent": {
     "timeout": "15m"
-  },
-  "audit": {
-    "min-entropy": 65
   },
   "browser": {
     "enabled": false

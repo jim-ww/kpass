@@ -50,8 +50,7 @@ Set the database once in `~/.config/kpgo/config.json` instead of exporting it �
   "backup-count": 10,
   "generate": { "length": 32, "special": true },
   "diceware": { "words": 6, "separator": "-" },
-  "clipboard": { "timeout": "15s" },
-  "audit": { "min-entropy": 70 }
+  "clipboard": { "timeout": "15s" }
 }
 ```
 
@@ -62,10 +61,10 @@ after it: `KPGO_DATABASE`, `KPGO_KEY_FILE`, `KPGO_BACKUP_COUNT`, and so on.
 
 | | |
 |---|---|
-| Reading | `ls`, `show`, `search`, `info`, `otp`, `clip`, `attachment`, `analyze`, `export` |
+| Reading | `ls`, `show`, `search`, `info`, `otp`, `clip`, `attachment`, `export` |
 | Writing | `add`, `edit`, `rm`, `mv`, `mkdir`, `rmdir`, `history`, `trash`, `import`, `merge`, `db`, `keyfile` |
 | Passwords | `generate`, `diceware`, `estimate` |
-| Elsewhere | `agent`, `browser`, `ssh`, `type`, `config` |
+| Elsewhere | `agent`, `browser`, `type`, `config` |
 
 Some things worth knowing about:
 
@@ -77,9 +76,6 @@ Some things worth knowing about:
 - **Merge.** `kpgo merge other.kdbx` brings another copy of the database up to
   date into this one, matching by identity rather than by name, keeping the
   losing version of any conflict in the entry's history.
-- **Analyze.** Weak, short, reused and expired passwords, and optionally ones
-  known to have been exposed — against a downloaded list, or the Have I Been
-  Pwned API, which is only ever sent a five character hash prefix.
 - **Format control.** KDBX 3.1, 4.0 and 4.1; AES-256, ChaCha20 or Twofish;
   Argon2d, Argon2id or AES-KDF. `--unlock-time` measures your machine and picks
   a cost to match.
@@ -171,19 +167,6 @@ placeholders are KeePassXC's: `{USERNAME}`, `{PASSWORD}`, `{URL}`, `{TITLE}`,
 
 It drives whichever typing tool the session has — `wtype` or `dotool` on
 Wayland, `xdotool` on X11, `osascript` on macOS — rather than linking one.
-
-## SSH keys
-
-An SSH private key can live in an entry's attachment, unlocked by that entry's
-password, instead of sitting unencrypted in `~/.ssh`. It is the same arrangement
-KeePassXC's agent integration uses, so the two read each other's entries.
-
-```sh
-kpgo ssh ls                      # keys the database holds
-kpgo ssh add                     # hand them all to your SSH agent
-kpgo ssh add Keys/Server -t 1h   # just this one, forgotten after an hour
-kpgo ssh rm
-```
 
 ## Shell completion
 

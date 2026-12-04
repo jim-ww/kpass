@@ -99,13 +99,11 @@ or the "database" key of the configuration file, in that order.`,
 		newExportCmd(v),
 		newImportCmd(v),
 		newMergeCmd(v),
-		newAnalyzeCmd(v),
 		newAgentCmd(v),
 		newBrowserCmd(v),
 		newProxyCmd(v),
 		newCopyCmd(v),
 		newConfigCmd(v),
-		newSSHCmd(v),
 		newTypeCmd(v),
 	)
 	return root
