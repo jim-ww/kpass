@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
-
 )
 
 // start runs an agent for the duration of a test and returns a connected
@@ -254,4 +253,3 @@ func TestUnknownOperation(t *testing.T) {
 		t.Errorf("the agent stopped working after a bad request: %v", err)
 	}
 }
-

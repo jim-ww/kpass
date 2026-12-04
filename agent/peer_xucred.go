@@ -8,15 +8,26 @@ import (
 	"net"
 	"os"
 	"syscall"
+)
 
-	"golang.org/x/sys/unix"
+// LOCAL_PEERCRED, at socket level SOL_LOCAL, answers with a struct xucred:
+// a version, then the peer's uid, then its groups. The values are the same on
+// macOS and FreeBSD.
+const (
+	solLocal      = 0
+	localPeerCred = 1
+	xucredVersion = 0
 )
 
 // checkPeer refuses anyone but the user who started the agent. macOS and
-// FreeBSD answer the same question as Linux through a different call.
+// FreeBSD answer the same question as Linux through a different option.
 func checkPeer(conn net.Conn) error {
 	return withSocketFD(conn, func(fd int) error {
-		creds, err := unix.GetsockoptXucred(fd, unix.SOL_LOCAL, unix.LOCAL_PEERCRED)
+		// The standard library has no call for this option, but it has typed
+		// getsockopt calls, and on macOS those go through libc as they should.
+		// This one reads 32 bytes, which the kernel fills with the start of
+		// the xucred: enough for its version and uid.
+		raw, err := syscall.GetsockoptICMPv6Filter(fd, solLocal, localPeerCred)
 		if err != nil {
 			// Not every kernel supports asking; the socket permissions still
 			// apply.
@@ -25,8 +36,12 @@ func checkPeer(conn net.Conn) error {
 			}
 			return fmt.Errorf("reading the peer's identity: %w", err)
 		}
-		if creds.Uid != uint32(os.Getuid()) {
-			return fmt.Errorf("connection from uid %d, which is not this user", creds.Uid)
+		version, uid := raw.Filt[0], raw.Filt[1]
+		if version != xucredVersion {
+			return fmt.Errorf("reading the peer's identity: unknown credentials version %d", version)
+		}
+		if uid != uint32(os.Getuid()) {
+			return fmt.Errorf("connection from uid %d, which is not this user", uid)
 		}
 		return nil
 	})

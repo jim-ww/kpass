@@ -1,12 +1,11 @@
-//go:build unix
+//go:build linux || darwin || freebsd || openbsd || netbsd || dragonfly
 
 package kdbx
 
 import (
 	"fmt"
 	"os"
-
-	"golang.org/x/sys/unix"
+	"syscall"
 )
 
 // lockForWriting takes an exclusive lock for the duration of a save.
@@ -23,14 +22,12 @@ func lockForWriting(path string) (func(), error) {
 	if err != nil {
 		return nil, fmt.Errorf("opening the write lock for %s: %w", path, err)
 	}
-
-	if err := unix.Flock(int(file.Fd()), unix.LOCK_EX); err != nil {
+	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX); err != nil {
 		file.Close()
 		return nil, fmt.Errorf("locking %s for writing: %w", path, err)
 	}
-
 	return func() {
-		unix.Flock(int(file.Fd()), unix.LOCK_UN)
+		syscall.Flock(int(file.Fd()), syscall.LOCK_UN)
 		file.Close()
 	}, nil
 }

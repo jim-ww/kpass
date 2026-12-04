@@ -6,11 +6,11 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"strings"
 
 	"github.com/jim/kpgo/agent"
 	"github.com/jim/kpgo/kdbx"
-	"golang.org/x/term"
 )
 
 // databasePath is the database this run works on, made absolute.
@@ -94,23 +94,26 @@ func (r *runner) save(db *kdbx.DB) error {
 
 // prompter asks the user for things.
 //
-// When standard input is a terminal, passphrases are read with echo off.
-// Otherwise they are read as lines, which is what scripts and pipes expect.
-// The reader is kept for the whole run, so that a second answer already in its
-// buffer is not lost.
+// When standard input is a terminal, it prompts and reads passphrases with
+// echo off. Otherwise it reads lines without a word, which is what scripts and
+// pipes expect. The reader is kept for the whole run, so that a second answer
+// already in its buffer is not lost.
 type prompter struct {
-	out io.Writer
-	in  *bufio.Reader
-	tty bool
+	out  io.Writer
+	in   *bufio.Reader
+	tty  bool
+	file *os.File
 }
 
 func (r *runner) prompter() *prompter {
 	if r.prompts == nil {
-		tty := false
+		p := &prompter{out: r.io.Err, in: bufio.NewReader(r.io.In)}
 		if f, ok := r.io.In.(*os.File); ok {
-			tty = term.IsTerminal(int(f.Fd()))
+			if info, err := f.Stat(); err == nil && info.Mode()&os.ModeCharDevice != 0 {
+				p.tty, p.file = true, f
+			}
 		}
-		r.prompts = &prompter{out: r.io.Err, in: bufio.NewReader(r.io.In), tty: tty}
+		r.prompts = p
 	}
 	return r.prompts
 }
@@ -119,13 +122,30 @@ func (p *prompter) passphrase(prompt string) ([]byte, error) {
 	if !p.tty {
 		return p.line()
 	}
-	fmt.Fprint(p.out, prompt)
-	pass, err := term.ReadPassword(int(os.Stdin.Fd()))
-	fmt.Fprintln(p.out)
-	if err != nil {
-		return nil, fmt.Errorf("reading passphrase: %w", err)
+	var exitErr *exec.ExitError
+	switch err := p.stty("-echo"); {
+	case errors.As(err, &exitErr):
+		// stty ran and refused: a character device, but not a terminal,
+		// such as /dev/null.
+		return p.line()
+	case err != nil:
+		// No stty to ask, as on Windows.
+		fmt.Fprint(p.out, prompt+"(what you type will show) ")
+	default:
+		defer p.stty("echo")
+		fmt.Fprint(p.out, prompt)
 	}
-	return pass, nil
+	pass, err := p.line()
+	fmt.Fprintln(p.out)
+	return pass, err
+}
+
+// stty changes the terminal's settings the way any shell script would, which
+// spares this program the terminal control calls of every system it runs on.
+func (p *prompter) stty(setting string) error {
+	c := exec.Command("stty", setting)
+	c.Stdin = p.file
+	return c.Run()
 }
 
 // newPassphrase asks twice and insists the answers match.
