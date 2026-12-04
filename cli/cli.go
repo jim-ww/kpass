@@ -39,6 +39,7 @@ func init() {
 		lsCmd, showCmd, findCmd,
 		addCmd, editCmd, generateCmd, rmCmd, mvCmd, cpCmd,
 		attachCmd, historyCmd, trashCmd,
+		initCmd, dbCmd,
 		helpCmd, clearClipboardCmd,
 	}
 }
