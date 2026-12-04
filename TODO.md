@@ -1,6 +1,6 @@
 # kpgo
 
-A KeePassXC-compatible client in Go. CLI first, then a TUI, then browser
+A KeePassXC-compatible client in Go. CLI first, then browser
 integration. No cgo anywhere, so cross-compilation stays trivial.
 
 ## Done
@@ -34,15 +34,6 @@ integration. No cgo anywhere, so cross-compilation stays trivial.
 - [x] browser integration: kpxc protocol, native messaging proxy, associations
       (needs verifying against the real extension on a machine with a browser)
 - [x] SSH agent: keys from attachments, unlocked with the entry password
-
-## TUI
-
-- [x] three pane browser, search, entry detail
-- [x] add, edit, delete, move, new group, rename, restore from the bin
-- [x] previous versions, writing out attachments, generating passwords
-- [x] mouse throughout, and a layout that survives any terminal size
-- [x] attachments: adding one from the interface
-- [x] the database description and the audit report
 
 ## Known gaps
 

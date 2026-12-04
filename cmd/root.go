@@ -109,7 +109,6 @@ or the "database" key of the configuration file, in that order.`,
 		newConfigCmd(v),
 		newSSHCmd(v),
 		newTypeCmd(v),
-		newUICmd(v),
 	)
 	return root
 }

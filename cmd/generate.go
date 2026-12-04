@@ -184,24 +184,6 @@ is taken into account. It is a lower bound, not a guarantee.`,
 	return cmd
 }
 
-// configuredGenerator is the password policy for a command that has no
-// generator flags of its own, such as the full screen interface: whatever the
-// configuration says, and the ordinary defaults where it says nothing.
-func configuredGenerator(v *viper.Viper) genpass.Options {
-	options := genpass.Options{
-		Length:            v.GetInt(key(prefixGenerate, "length")),
-		Sets:              selectedSets(v),
-		Custom:            v.GetString(key(prefixGenerate, "custom")),
-		Exclude:           v.GetString(key(prefixGenerate, "exclude")),
-		ExcludeLookalikes: v.GetBool(key(prefixGenerate, "exclude-similar")),
-		EveryGroup:        v.GetBool(key(prefixGenerate, "every-group")),
-	}
-	if options.Length <= 0 {
-		options.Length = defaultGeneratedLength
-	}
-	return options
-}
-
 // defaultGeneratedLength is the length of a generated password when nothing
 // says otherwise.
 const defaultGeneratedLength = 24
