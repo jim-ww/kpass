@@ -9,7 +9,6 @@ import (
 	"runtime"
 
 	argon2d "github.com/tobischo/argon2"
-	"github.com/tobischo/gokeepasslib/v3"
 	"golang.org/x/crypto/argon2"
 )
 
@@ -228,7 +227,7 @@ func (c Credentials) composite() ([]byte, error) {
 		h.Write(sum[:])
 	}
 	if c.KeyFile != "" {
-		key, err := gokeepasslib.ParseKeyFile(c.KeyFile)
+		key, err := readKeyFile(c.KeyFile)
 		if err != nil {
 			return nil, fmt.Errorf("reading key file %s: %w", c.KeyFile, err)
 		}

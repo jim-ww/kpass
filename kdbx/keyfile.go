@@ -3,6 +3,7 @@ package kdbx
 import (
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"fmt"
 	"os"
@@ -84,4 +85,60 @@ func groupHex(key []byte) string {
 		b.WriteString(g)
 	}
 	return b.String()
+}
+
+// readKeyFile turns a key file into the key it contributes, in every format
+// KeePass and KeePassXC accept:
+//
+//   - XML, version 1.0 (the key in base64) or 2.0 (in hex, with a hash that is
+//     checked);
+//   - exactly 32 bytes, used as they are;
+//   - 64 hex digits, decoded;
+//   - anything else, hashed, which is what lets any file serve as a key.
+func readKeyFile(path string) ([]byte, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+
+	if doc, err := parseXML(data); err == nil && doc.name == "KeyFile" {
+		return keyFromXML(doc)
+	}
+	switch trimmed := strings.TrimSpace(string(data)); {
+	case len(data) == keyFileSize:
+		return data, nil
+	case len(trimmed) == 2*keyFileSize:
+		if key, err := hex.DecodeString(trimmed); err == nil {
+			return key, nil
+		}
+	}
+	sum := sha256.Sum256(data)
+	return sum[:], nil
+}
+
+func keyFromXML(doc *node) ([]byte, error) {
+	dataNode := doc.path("Key", "Data")
+	if dataNode == nil {
+		return nil, fmt.Errorf("an XML key file without a key")
+	}
+	text := strings.Join(strings.Fields(dataNode.text), "")
+
+	if strings.HasPrefix(strings.TrimSpace(doc.path("Meta").get("Version")), "2") {
+		key, err := hex.DecodeString(text)
+		if err != nil {
+			return nil, fmt.Errorf("the key is not hex: %w", err)
+		}
+		if want := dataNode.attr("Hash"); want != "" {
+			sum := sha256.Sum256(key)
+			if !strings.EqualFold(hex.EncodeToString(sum[:4]), want) {
+				return nil, fmt.Errorf("the key file is damaged: its key does not match its hash")
+			}
+		}
+		return key, nil
+	}
+	key, err := base64.StdEncoding.DecodeString(text)
+	if err != nil {
+		return nil, fmt.Errorf("the key is not base64: %w", err)
+	}
+	return key, nil
 }

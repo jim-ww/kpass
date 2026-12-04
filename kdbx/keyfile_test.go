@@ -1,6 +1,10 @@
 package kdbx
 
 import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -135,5 +139,44 @@ func TestKeyFileOnlyDatabase(t *testing.T) {
 	ls := exec.Command(bin, "ls", "-q", "--no-password", "--key-file", keyFile, dbPath)
 	if out, err := ls.CombinedOutput(); err != nil {
 		t.Fatalf("keepassxc-cli could not read the saved database: %v\n%s", err, out)
+	}
+}
+
+// TestKeyFileFormats checks every key file format against the key it must
+// produce.
+func TestKeyFileFormats(t *testing.T) {
+	key := bytes.Repeat([]byte{0xAB}, keyFileSize)
+	anyFile := []byte("any file at all can be a key")
+	hashed := sha256.Sum256(anyFile)
+
+	tests := map[string]struct {
+		content []byte
+		want    []byte
+	}{
+		"xml 2.0": {[]byte(keyFileXML(key)), key},
+		"xml 1.0": {[]byte(`<KeyFile><Meta><Version>1.00</Version></Meta><Key><Data>` +
+			base64.StdEncoding.EncodeToString(key) + `</Data></Key></KeyFile>`), key},
+		"32 bytes":    {key, key},
+		"64 hex":      {[]byte(hex.EncodeToString(key) + "\n"), key},
+		"other files": {anyFile, hashed[:]},
+	}
+	for name, tt := range tests {
+		path := filepath.Join(t.TempDir(), "key")
+		if err := os.WriteFile(path, tt.content, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		got, err := readKeyFile(path)
+		if err != nil || !bytes.Equal(got, tt.want) {
+			t.Errorf("%s: readKeyFile() = %x, %v; want %x", name, got, err, tt.want)
+		}
+	}
+
+	damaged := strings.Replace(keyFileXML(key), "ABAB", "ABAC", 1)
+	path := filepath.Join(t.TempDir(), "damaged")
+	if err := os.WriteFile(path, []byte(damaged), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readKeyFile(path); err == nil {
+		t.Error("a key file whose key does not match its hash was accepted")
 	}
 }
