@@ -38,6 +38,7 @@ func init() {
 	commands = []*command{
 		lsCmd, showCmd, findCmd,
 		addCmd, editCmd, generateCmd, rmCmd, mvCmd, cpCmd,
+		attachCmd, historyCmd, trashCmd,
 		helpCmd, clearClipboardCmd,
 	}
 }
