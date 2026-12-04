@@ -80,7 +80,8 @@ func attachmentNames(e *kdbx.Entry) []string {
 // that an unchanged field keeps its protection and the entry its history.
 // It reports whether anything changed.
 func applyForm(e *kdbx.Entry, f form) (bool, error) {
-	want := map[string]string{}
+	// A deleted line clears its field, as for any other field.
+	want := map[string]string{kdbx.FieldUsername: "", kdbx.FieldURL: ""}
 	var custom []string
 	var tags, expires, otpValue *string
 
@@ -191,6 +192,11 @@ func applyForm(e *kdbx.Entry, f form) (bool, error) {
 		}
 	}
 	return changed, nil
+}
+
+func validOTP(s string) error {
+	_, err := otp.Parse(s)
+	return err
 }
 
 func splitTags(s string) []string {
