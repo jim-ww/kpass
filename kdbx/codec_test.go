@@ -558,3 +558,15 @@ func TestFidelityIsNotRememberedAcrossAChange(t *testing.T) {
 		t.Errorf("puts = %d, want the changed file to be checked again", cache.puts)
 	}
 }
+
+func TestTwofishIsRefusedByName(t *testing.T) {
+	h, err := newHeader(CreateOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.cipherID = twofishID
+	_, _, err = readHeader(h.marshal())
+	if err == nil || !strings.Contains(err.Error(), "Twofish") {
+		t.Errorf("err = %v, want one naming Twofish", err)
+	}
+}

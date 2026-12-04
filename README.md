@@ -76,7 +76,7 @@ Some things worth knowing about:
 - **Merge.** `kpgo merge other.kdbx` brings another copy of the database up to
   date into this one, matching by identity rather than by name, keeping the
   losing version of any conflict in the entry's history.
-- **Format control.** KDBX 3.1, 4.0 and 4.1; AES-256, ChaCha20 or Twofish;
+- **Format control.** KDBX 3.1, 4.0 and 4.1; AES-256 or ChaCha20;
   Argon2d, Argon2id or AES-KDF. `--unlock-time` measures your machine and picks
   a cost to match.
 

@@ -78,7 +78,6 @@ func TestDBCreateFormats(t *testing.T) {
 		{"KDBX 3.1", []string{"--version", "3.1"}, []string{"KDBX 3.1", "aes"}},
 		{"KDBX 4.0", []string{"--version", "4.0"}, []string{"KDBX 4.0"}},
 		{"ChaCha20", []string{"--cipher", "chacha20"}, []string{"chacha20"}},
-		{"Twofish", []string{"--cipher", "twofish"}, []string{"twofish"}},
 		{"Argon2id", []string{"--kdf", "argon2id"}, []string{"argon2id"}},
 		{"AES-KDF", []string{"--kdf", "aes"}, []string{"aes ("}},
 	}

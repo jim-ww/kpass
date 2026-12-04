@@ -10,7 +10,7 @@ integration. No cgo anywhere, so cross-compilation stays trivial.
 - [x] tree navigation, fields, custom fields
 - [x] attachments
 - [x] key files (read any format, generate KeePassXC 2.0 XML)
-- [x] own KDBX implementation: 3.1/4.0/4.1, AES/ChaCha20/Twofish, Argon2d/Argon2id/AES-KDF
+- [x] own KDBX implementation: 3.1/4.0/4.1, AES/ChaCha20, Argon2d/Argon2id/AES-KDF
 - [x] CLI: ls, show, search, info, attachment, keyfile
 
 ## CLI parity with keepassxc-cli
