@@ -61,7 +61,10 @@ var attachCmd = &command{
 					data, err = io.ReadAll(r.prompter().in)
 					stored = *name
 				} else {
-					data, err = os.ReadFile(file)
+					var path string
+					if path, err = r.abs(file); err == nil {
+						data, err = os.ReadFile(path)
+					}
 				}
 				if err != nil {
 					return err

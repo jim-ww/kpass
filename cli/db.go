@@ -66,7 +66,7 @@ func (f *format) cost(r *runner, kdf kdbx.KDF) (iterations, memory uint64, err e
 
 // keyFile resolves a key file flag, generating the file if it does not exist.
 func (r *runner) keyFile(path string) (string, error) {
-	abs, err := absolutePath(path)
+	abs, err := r.abs(path)
 	if err != nil {
 		return "", err
 	}
@@ -80,6 +80,7 @@ func (r *runner) keyFile(path string) (string, error) {
 }
 
 var initCmd = &command{
+	local:   true,
 	name:    "init",
 	args:    "[options] <file>",
 	summary: "Create a new database",
@@ -230,7 +231,7 @@ func (r *runner) newCredentials(passwd, noPassword bool, keyFile string, noKeyFi
 
 	creds.KeyFile = r.env("KEYFILE")
 	if creds.KeyFile != "" {
-		abs, err := absolutePath(creds.KeyFile)
+		abs, err := r.abs(creds.KeyFile)
 		if err != nil {
 			return creds, err
 		}

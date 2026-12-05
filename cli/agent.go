@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -18,6 +19,7 @@ import (
 )
 
 var agentCmd = &command{
+	local:   true,
 	name:    "agent",
 	args:    "[-b] [-q] | status | stop",
 	summary: "Keep the database unlocked; -b also serves the browser",
@@ -58,6 +60,9 @@ var agentCmd = &command{
 		server := &agent.Server{Socket: r.env("AGENT_SOCKET"), Timeout: timeout, Logger: logger, ScreenLock: true}
 		if r.envBool("NOTIFY") {
 			server.Notify = notifier(logger)
+		}
+		server.Exec = func(req agent.Request, in io.Reader, out io.Writer) {
+			runForwarded(server, server.Notify, req, in, out)
 		}
 
 		// The browser integration lives in the agent because it needs the
@@ -113,6 +118,7 @@ func (r *runner) agentStatus(client *agent.Client) error {
 }
 
 var lockCmd = &command{
+	local:   true,
 	name:    "lock",
 	summary: "Make the agent forget every key",
 	run: func(r *runner, args []string) error {
@@ -129,6 +135,7 @@ var lockCmd = &command{
 }
 
 var browserCmd = &command{
+	local:   true,
 	name:    "browser",
 	args:    "install | uninstall | status [browser...]",
 	summary: "Set up browsers for the KeePassXC extension",
@@ -259,7 +266,8 @@ func looksInstalled(b browser.Browser, home string) bool {
 // arguments of their own (the extension's origin, the manifest's path), which
 // mean nothing here.
 var proxyCmd = &command{
-	name: "proxy",
+	local: true,
+	name:  "proxy",
 	run: func(r *runner, args []string) error {
 		return browser.RunProxy(r.ctx, r.env("BROWSER_SOCKET"), os.Stdin, os.Stdout)
 	},

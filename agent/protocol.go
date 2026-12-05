@@ -26,6 +26,7 @@ const (
 	OpStop    = "stop"
 	OpVersion = "version"
 	OpQuick   = "quick-unlock"
+	OpRun     = "run"
 )
 
 // Request is one message from a client. Byte fields travel as base64, which is
@@ -42,6 +43,13 @@ type Request struct {
 	Key []byte `json:"key,omitempty"`
 	// Password is the user's login password, for a quick unlock.
 	Password []byte `json:"password,omitempty"`
+
+	// A command to run: its arguments, the directory and environment it was
+	// given, and whether its input is a terminal.
+	Args []string          `json:"args,omitempty"`
+	Dir  string            `json:"dir,omitempty"`
+	Env  map[string]string `json:"env,omitempty"`
+	TTY  bool              `json:"tty,omitempty"`
 }
 
 // Response is one reply. Error is empty when the request succeeded.

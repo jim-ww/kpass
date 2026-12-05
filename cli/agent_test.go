@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -76,5 +77,47 @@ func TestAgent(t *testing.T) {
 	}
 	if _, err := with("", "ls"); err == nil {
 		t.Error("ls worked after lock")
+	}
+}
+
+// TestForwarded checks that commands run in the agent behave as they do on
+// their own: output comes back, the editor runs on the client's side and
+// relative paths are the client's.
+func TestForwarded(t *testing.T) {
+	db := writable(t)
+	env := startAgent(t, db)
+	with := func(extra map[string]string, input string, args ...string) (string, string, error) {
+		t.Helper()
+		all := maps.Clone(env)
+		maps.Copy(all, extra)
+		return kpassEnv(t, all, input, args...)
+	}
+
+	out, _, err := with(nil, fixturePass+"\n", "show", "Work/Example", "username")
+	if err != nil || out != "alice2\n" {
+		t.Fatalf("show = %q, %v", out, err)
+	}
+
+	if _, errOut, err := with(editor(t, `sed -i 's/^username: .*/username: bob/' "$f"`), "", "edit", "Work/Example"); err != nil {
+		t.Fatalf("edit = %v\n%s", err, errOut)
+	}
+	if out, _, _ := with(nil, "", "show", "Work/Example", "username"); out != "bob\n" {
+		t.Errorf("username after edit = %q", out)
+	}
+
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "note.txt"), []byte("hello"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+	if _, errOut, err := with(nil, "", "attach", "Work/Example", "note.txt"); err != nil {
+		t.Fatalf("attach a relative path = %v\n%s", err, errOut)
+	}
+	if out, _, err := with(nil, "", "attach", "-x", "note.txt", "Work/Example"); err != nil || out != "hello" {
+		t.Errorf("attachment = %q, %v", out, err)
+	}
+
+	if _, _, err := with(nil, "", "show", "Work/Nothing"); err == nil {
+		t.Error("a missing entry showed")
 	}
 }

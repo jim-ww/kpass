@@ -15,6 +15,10 @@ import (
 // KPASS_CLIP_TIME. It returns at once, as pass does: the clearing is left to a
 // copy of this program running on its own.
 func (r *runner) copy(value, description string) error {
+	if r.remote != nil {
+		_, err := r.remote.call(frame{T: frameCopy, Data: []byte(value), Text: description})
+		return err
+	}
 	wait, err := r.envDuration("CLIP_TIME", 45*time.Second)
 	if err != nil {
 		return err
@@ -44,8 +48,9 @@ const clearClipboardName = "__clear-clipboard"
 
 // clearClipboardCmd is what copy leaves running. It is not listed in help.
 var clearClipboardCmd = &command{
-	name: clearClipboardName,
-	args: "<seconds>",
+	local: true,
+	name:  clearClipboardName,
+	args:  "<seconds>",
 	run: func(r *runner, args []string) error {
 		if len(args) != 1 {
 			return fmt.Errorf("usage: kpass %s <seconds>", clearClipboardName)

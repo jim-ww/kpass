@@ -112,6 +112,25 @@ func (c *Client) Stop() error {
 	return err
 }
 
+// Forward starts a command in the agent and hands over the connection, which
+// from then on carries only that command's conversation.
+func (c *Client) Forward(req Request) (net.Conn, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.conn == nil {
+		return nil, ErrNotRunning
+	}
+	conn := c.conn
+	c.conn = nil
+	conn.SetDeadline(time.Time{})
+	req.Op = OpRun
+	if err := c.enc.Encode(req); err != nil {
+		conn.Close()
+		return nil, fmt.Errorf("sending the command to the agent: %w", err)
+	}
+	return conn, nil
+}
+
 // Composite returns the stored composite key for a database.
 func (c *Client) Composite(path string) ([]byte, bool) {
 	resp, err := c.do(Request{Op: OpDerive, Path: path})

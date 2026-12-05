@@ -107,28 +107,13 @@ func checkRepresentable(f form) error {
 // or empty to give up. Reading includes applying it to a scratch check of the
 // values that mean something, so mistakes there go back to the editor too.
 func (r *runner) editForm(path string, current form, attachments []string) (form, bool, error) {
-	dir, err := r.scratchDir()
-	if err != nil {
-		return form{}, false, err
-	}
-	defer os.RemoveAll(dir)
-	file := filepath.Join(dir, "entry.txt")
-	defer wipe(file)
-
 	header := editHeader(path, attachments)
 	body := current.String()
 	problem := ""
 
 	for {
 		text := header + problem + body
-		if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
-			return form{}, false, err
-		}
-
-		if err := r.runEditor(file); err != nil {
-			return form{}, false, err
-		}
-		edited, err := os.ReadFile(file)
+		edited, err := r.edit(text)
 		if err != nil {
 			return form{}, false, err
 		}
@@ -215,6 +200,29 @@ func stripComments(text string) string {
 		text = rest
 	}
 	return text
+}
+
+// edit has the user change text in their editor.
+func (r *runner) edit(text string) ([]byte, error) {
+	if r.remote != nil {
+		reply, err := r.remote.call(frame{T: frameEdit, Data: []byte(text)})
+		return reply.Data, err
+	}
+	dir, err := r.scratchDir()
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(dir)
+	file := filepath.Join(dir, "entry.txt")
+	defer wipe(file)
+
+	if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
+		return nil, err
+	}
+	if err := r.runEditor(file); err != nil {
+		return nil, err
+	}
+	return os.ReadFile(file)
 }
 
 // scratchDir makes a private directory for the plaintext, in memory where the

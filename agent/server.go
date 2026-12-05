@@ -35,6 +35,9 @@ type Server struct {
 	ScreenLock bool
 	// Notify, when set, is told each time a client is handed keys.
 	Notify func(message string)
+	// Exec runs a command a client forwarded, reading the rest of the
+	// conversation from in and writing it to out. Nil refuses commands.
+	Exec func(req Request, in io.Reader, out io.Writer)
 
 	// quick serialises quick unlocks, so that the delay after a wrong password
 	// cannot be sidestepped by asking in parallel.
@@ -184,6 +187,14 @@ func (s *Server) serve(conn net.Conn) {
 			return
 		}
 
+		if req.Op == OpRun && s.Exec != nil {
+			// A command runs for as long as it needs, editor included.
+			conn.SetDeadline(time.Time{})
+			s.touch()
+			s.Exec(req, reader, conn)
+			return
+		}
+
 		var resp Response
 		if req.Op == OpQuick {
 			resp = s.quickUnlock(req.Password)
@@ -305,6 +316,33 @@ func (s *Server) wipe(path string) {
 		delete(held.derived, k)
 	}
 	delete(s.keys, path)
+}
+
+func (s *Server) touch() {
+	s.mu.Lock()
+	s.lastUsed = time.Now()
+	s.mu.Unlock()
+}
+
+// Held reports whether the agent holds a database's keys, and whether it
+// needs a quick unlock before it will use them.
+func (s *Server) Held(path string) (held, locked bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	entry, ok := s.keys[path]
+	if !ok || len(entry.composite) == 0 {
+		return false, false
+	}
+	return !s.locked, s.locked
+}
+
+// QuickUnlock lets the agent use the keys it holds again, once it has checked
+// the user's login password.
+func (s *Server) QuickUnlock(password []byte) error {
+	if resp := s.quickUnlock(password); resp.Error != "" {
+		return errors.New(resp.Error)
+	}
+	return nil
 }
 
 // lockAway locks the agent because the user seems to have gone: the keys are

@@ -74,7 +74,11 @@ var importCmd = &command{
 		if args[0] == "-" {
 			in = r.prompter().in
 		} else {
-			file, err := os.Open(args[0])
+			path, err := r.abs(args[0])
+			if err != nil {
+				return err
+			}
+			file, err := os.Open(path)
 			if err != nil {
 				return err
 			}
@@ -115,21 +119,30 @@ var mergeCmd = &command{
 			return err
 		}
 
+		path, err := r.abs(args[0])
+		if err != nil {
+			return err
+		}
 		db, err := r.open()
 		if err != nil {
 			return err
 		}
 		var other *kdbx.DB
 		if *same {
-			other, err = db.OpenWithSameCredentials(args[0])
+			other, err = db.OpenWithSameCredentials(path)
 		} else {
-			creds := kdbx.Credentials{KeyFile: *keyFile}
+			creds := kdbx.Credentials{}
+			if *keyFile != "" {
+				if creds.KeyFile, err = r.abs(*keyFile); err != nil {
+					return err
+				}
+			}
 			if !*noPassword {
 				if creds.Password, err = r.prompter().passphrase(fmt.Sprintf("Passphrase for %s: ", args[0])); err != nil {
 					return err
 				}
 			}
-			other, err = kdbx.Open(args[0], creds)
+			other, err = kdbx.Open(path, creds)
 			creds.Wipe()
 		}
 		if err != nil {

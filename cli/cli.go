@@ -28,6 +28,9 @@ type command struct {
 	args    string // usage after the name, e.g. "[-c] <entry> [field]"
 	summary string
 	run     func(r *runner, args []string) error
+	// local commands run here even with an agent running, since they do
+	// not open the database or they manage the agent itself.
+	local bool
 }
 
 // commands is the whole interface, in the order help lists it. It is filled
@@ -63,6 +66,13 @@ type runner struct {
 	io     IO
 	getenv func(string) string
 	dbFlag string
+	// cwd is where relative paths start, when that is not this process's
+	// working directory: inside the agent, it is the client's.
+	cwd string
+	// keys and remote are set inside the agent: its keys, and the client the
+	// command came from.
+	keys   keyAgent
+	remote *remote
 
 	prompts *prompter
 }
@@ -73,7 +83,14 @@ type runner struct {
 // command is the entry to show. getenv is os.Getenv outside tests.
 func Run(ctx context.Context, args []string, stdio IO, getenv func(string) string) error {
 	r := &runner{ctx: ctx, io: stdio, getenv: getenv}
+	return r.run(args, true)
+}
 
+// run executes a command line, in the agent when one is running and
+// mayForward allows it.
+func (r *runner) run(args []string, mayForward bool) error {
+	line := args
+	stdio := r.io
 	global := flag.NewFlagSet("kpass", flag.ContinueOnError)
 	global.SetOutput(stdio.Err)
 	global.StringVar(&r.dbFlag, "d", "", "database to use instead of $KPASS_DATABASE")
@@ -93,6 +110,13 @@ func Run(ctx context.Context, args []string, stdio IO, getenv func(string) strin
 		c, rest = lookup(args[0]), args[1:]
 	default:
 		c = showCmd
+	}
+
+	if mayForward && !c.local {
+		if client := r.agent(); client != nil {
+			defer client.Close()
+			return r.forward(client, line)
+		}
 	}
 
 	r.cmd = c
@@ -226,6 +250,14 @@ func (r *runner) envBool(name string) bool {
 	return s != "" && s != "0" && !strings.EqualFold(s, "false")
 }
 
+// abs makes a path the user gave absolute, from the directory they gave it in.
+func (r *runner) abs(path string) (string, error) {
+	if r.cwd != "" && path != "~" && !strings.HasPrefix(path, "~/") && !filepath.IsAbs(path) {
+		path = filepath.Join(r.cwd, path)
+	}
+	return absolutePath(path)
+}
+
 // absolutePath expands a leading ~ and makes path absolute. The agent keys
 // databases by path, so the same file reached two ways has to get one name.
 func absolutePath(path string) (string, error) {
@@ -244,7 +276,8 @@ func absolutePath(path string) (string, error) {
 }
 
 var helpCmd = &command{
-	name: "help",
+	local: true,
+	name:  "help",
 	run: func(r *runner, args []string) error {
 		r.usage(r.io.Out)
 		return nil

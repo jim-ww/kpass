@@ -23,14 +23,14 @@ func (r *runner) databasePath() (string, error) {
 	if configured == "" {
 		return "", errors.New("no database; set KPASS_DATABASE or pass -d, or make one with: kpass init <file>")
 	}
-	return absolutePath(configured)
+	return r.abs(configured)
 }
 
 // credentials asks for what unlocks path, unless the agent already holds it.
-func (r *runner) credentials(path string, client *agent.Client) (kdbx.Credentials, error) {
+func (r *runner) credentials(path string, keys keyAgent) (kdbx.Credentials, error) {
 	var creds kdbx.Credentials
 	if keyFile := r.env("KEYFILE"); keyFile != "" {
-		abs, err := absolutePath(keyFile)
+		abs, err := r.abs(keyFile)
 		if err != nil {
 			return creds, err
 		}
@@ -38,11 +38,11 @@ func (r *runner) credentials(path string, client *agent.Client) (kdbx.Credential
 	}
 
 	held, locked := false, false
-	if client != nil {
-		held, locked = client.Held(path)
+	if keys != nil {
+		held, locked = keys.Held(path)
 	}
 	if locked {
-		held = r.quickUnlock(client)
+		held = r.quickUnlock(keys)
 	}
 	if !held && !r.envBool("NO_PASSWORD") {
 		pass, err := r.prompter().passphrase(fmt.Sprintf("Passphrase for %s: ", path))
@@ -57,7 +57,7 @@ func (r *runner) credentials(path string, client *agent.Client) (kdbx.Credential
 // quickUnlock asks for the login password to unlock a locked agent. Only a
 // terminal is asked, since a script's input is the database passphrase. An
 // empty answer, or three wrong ones, falls back to the passphrase.
-func (r *runner) quickUnlock(client *agent.Client) bool {
+func (r *runner) quickUnlock(keys keyAgent) bool {
 	p := r.prompter()
 	if !p.tty {
 		return false
@@ -67,7 +67,7 @@ func (r *runner) quickUnlock(client *agent.Client) bool {
 		if err != nil || len(pass) == 0 {
 			return false
 		}
-		err = client.QuickUnlock(pass)
+		err = keys.QuickUnlock(pass)
 		clear(pass)
 		if err == nil {
 			return true
@@ -77,26 +77,21 @@ func (r *runner) quickUnlock(client *agent.Client) bool {
 	return false
 }
 
-// open unlocks the database, through the agent when one is running.
+// open unlocks the database, with the agent's keys when running inside it.
 func (r *runner) open() (*kdbx.DB, error) {
 	path, err := r.databasePath()
 	if err != nil {
 		return nil, err
 	}
-
-	client := r.agent()
-	if client != nil {
-		defer client.Close()
-	}
-	creds, err := r.credentials(path, client)
+	creds, err := r.credentials(path, r.keys)
 	if err != nil {
 		return nil, err
 	}
 	defer creds.Wipe()
 
 	var opts []kdbx.OpenOption
-	if client != nil {
-		opts = append(opts, kdbx.WithKeyStore(client))
+	if r.keys != nil {
+		opts = append(opts, kdbx.WithKeyStore(r.keys))
 	}
 	return kdbx.Open(path, creds, opts...)
 }
@@ -126,11 +121,13 @@ func (r *runner) save(db *kdbx.DB) error {
 // pipes expect. The reader is kept for the whole run, so that a second answer
 // already in its buffer is not lost.
 type prompter struct {
-	ctx  context.Context
-	out  io.Writer
-	in   *bufio.Reader
-	tty  bool
-	file *os.File
+	// secret, inside the agent, asks the client's terminal for a passphrase.
+	secret func(prompt string) ([]byte, error)
+	ctx    context.Context
+	out    io.Writer
+	in     *bufio.Reader
+	tty    bool
+	file   *os.File
 }
 
 func (r *runner) prompter() *prompter {
@@ -141,6 +138,13 @@ func (r *runner) prompter() *prompter {
 				p.tty, p.file = true, f
 			}
 		}
+		if r.remote != nil {
+			p.tty = r.remote.tty
+			p.secret = func(prompt string) ([]byte, error) {
+				reply, err := r.remote.call(frame{T: frameSecret, Text: prompt})
+				return reply.Data, err
+			}
+		}
 		r.prompts = p
 	}
 	return r.prompts
@@ -149,6 +153,9 @@ func (r *runner) prompter() *prompter {
 func (p *prompter) passphrase(prompt string) ([]byte, error) {
 	if !p.tty {
 		return p.line()
+	}
+	if p.secret != nil {
+		return p.secret(prompt)
 	}
 	var exitErr *exec.ExitError
 	switch err := p.stty("-echo"); {
