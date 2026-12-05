@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net"
 	"os"
-	"strings"
 	"syscall"
 )
 
@@ -31,29 +30,4 @@ func checkPeer(conn net.Conn) error {
 		}
 		return nil
 	})
-}
-
-// peerName describes the process on the other end by its command line, for
-// notifications. It is empty when that cannot be found out.
-func peerName(conn net.Conn) string {
-	var pid int32
-	withSocketFD(conn, func(fd int) error {
-		creds, err := syscall.GetsockoptUcred(fd, syscall.SOL_SOCKET, syscall.SO_PEERCRED)
-		if err == nil {
-			pid = creds.Pid
-		}
-		return err
-	})
-	if pid == 0 {
-		return ""
-	}
-	cmdline, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid))
-	if err != nil {
-		return ""
-	}
-	name := strings.TrimSpace(strings.ReplaceAll(string(cmdline), "\x00", " "))
-	if len(name) > 80 {
-		name = name[:80] + "…"
-	}
-	return name
 }

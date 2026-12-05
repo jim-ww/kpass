@@ -100,12 +100,6 @@ func (c *Client) Lock() error {
 	return err
 }
 
-// Forget makes the agent drop one database's keys.
-func (c *Client) Forget(path string) error {
-	_, err := c.do(Request{Op: OpForget, Path: path})
-	return err
-}
-
 // Stop asks the agent to exit.
 func (c *Client) Stop() error {
 	_, err := c.do(Request{Op: OpStop})
@@ -129,50 +123,4 @@ func (c *Client) Forward(req Request) (net.Conn, error) {
 		return nil, fmt.Errorf("sending the command to the agent: %w", err)
 	}
 	return conn, nil
-}
-
-// Composite returns the stored composite key for a database.
-func (c *Client) Composite(path string) ([]byte, bool) {
-	resp, err := c.do(Request{Op: OpDerive, Path: path})
-	if err != nil || !resp.Found {
-		return nil, false
-	}
-	return resp.Composite, true
-}
-
-// Held reports whether the agent holds a database's keys, and whether it
-// needs a quick unlock before it will use them.
-func (c *Client) Held(path string) (held, locked bool) {
-	resp, err := c.do(Request{Op: OpDerive, Path: path})
-	if err != nil {
-		return false, false
-	}
-	return resp.Found, resp.Locked
-}
-
-// QuickUnlock lets the agent use the keys it holds again, once it has checked
-// the user's login password.
-func (c *Client) QuickUnlock(password []byte) error {
-	_, err := c.do(Request{Op: OpQuick, Password: password})
-	return err
-}
-
-// PutComposite hands a database's composite key to the agent.
-func (c *Client) PutComposite(path string, composite []byte) {
-	c.do(Request{Op: OpUnlock, Path: path, Composite: composite})
-}
-
-// Derived returns a stored derived key.
-func (c *Client) Derived(path string, fingerprint []byte) ([]byte, bool) {
-	resp, err := c.do(Request{Op: OpDerive, Path: path, Fingerprint: fingerprint})
-	if err != nil || len(resp.Key) == 0 {
-		return nil, false
-	}
-	return resp.Key, true
-}
-
-// PutDerived hands a derived key to the agent, so the next command does not
-// have to compute it again.
-func (c *Client) PutDerived(path string, fingerprint, key []byte) {
-	c.do(Request{Op: OpCache, Path: path, Fingerprint: fingerprint, Key: key})
 }

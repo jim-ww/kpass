@@ -57,80 +57,63 @@ func dialWhenReady(t *testing.T, socket string) *Client {
 }
 
 func TestHoldsAndReturnsKeys(t *testing.T) {
-	_, client := start(t, -1)
+	server, _ := start(t, -1)
 
 	const path = "/tmp/example.kdbx"
 	composite := []byte("composite key")
 	fingerprint := []byte("parameters")
 	derived := []byte("derived key")
 
-	if _, ok := client.Composite(path); ok {
+	if _, ok := server.Composite(path); ok {
 		t.Error("the agent claimed a key it was never given")
 	}
 
-	client.PutComposite(path, composite)
-	got, ok := client.Composite(path)
+	server.PutComposite(path, composite)
+	got, ok := server.Composite(path)
 	if !ok || string(got) != string(composite) {
 		t.Fatalf("Composite() = %q, %v, want %q", got, ok, composite)
 	}
 
-	if _, ok := client.Derived(path, fingerprint); ok {
+	if _, ok := server.Derived(path, fingerprint); ok {
 		t.Error("the agent claimed a derived key it was never given")
 	}
-	client.PutDerived(path, fingerprint, derived)
-	got, ok = client.Derived(path, fingerprint)
+	server.PutDerived(path, fingerprint, derived)
+	got, ok = server.Derived(path, fingerprint)
 	if !ok || string(got) != string(derived) {
 		t.Fatalf("Derived() = %q, %v, want %q", got, ok, derived)
 	}
 
 	// A derived key belongs to one set of parameters and must not be handed
 	// back for another: the parameters change on every write.
-	if _, ok := client.Derived(path, []byte("other parameters")); ok {
+	if _, ok := server.Derived(path, []byte("other parameters")); ok {
 		t.Error("the agent returned a derived key for the wrong parameters")
 	}
-	if _, ok := client.Derived("/tmp/other.kdbx", fingerprint); ok {
+	if _, ok := server.Derived("/tmp/other.kdbx", fingerprint); ok {
 		t.Error("the agent returned a key for the wrong database")
 	}
 }
 
 func TestLockForgetsEverything(t *testing.T) {
-	_, client := start(t, -1)
+	server, client := start(t, -1)
 
-	client.PutComposite("/a.kdbx", []byte("a"))
-	client.PutComposite("/b.kdbx", []byte("b"))
+	server.PutComposite("/a.kdbx", []byte("a"))
+	server.PutComposite("/b.kdbx", []byte("b"))
 
 	if err := client.Lock(); err != nil {
 		t.Fatalf("Lock() = %v", err)
 	}
 	for _, path := range []string{"/a.kdbx", "/b.kdbx"} {
-		if _, ok := client.Composite(path); ok {
+		if _, ok := server.Composite(path); ok {
 			t.Errorf("%s is still held after locking", path)
 		}
 	}
 }
 
-func TestForgetOneDatabase(t *testing.T) {
-	_, client := start(t, -1)
-
-	client.PutComposite("/a.kdbx", []byte("a"))
-	client.PutComposite("/b.kdbx", []byte("b"))
-
-	if err := client.Forget("/a.kdbx"); err != nil {
-		t.Fatalf("Forget() = %v", err)
-	}
-	if _, ok := client.Composite("/a.kdbx"); ok {
-		t.Error("the forgotten database is still held")
-	}
-	if _, ok := client.Composite("/b.kdbx"); !ok {
-		t.Error("forgetting one database dropped another")
-	}
-}
-
 func TestStatus(t *testing.T) {
-	_, client := start(t, time.Hour)
+	server, client := start(t, time.Hour)
 
-	client.PutComposite("/a.kdbx", []byte("a"))
-	client.PutDerived("/a.kdbx", []byte("f"), []byte("k"))
+	server.PutComposite("/a.kdbx", []byte("a"))
+	server.PutDerived("/a.kdbx", []byte("f"), []byte("k"))
 
 	status, err := client.Status()
 	if err != nil {
@@ -156,12 +139,12 @@ func TestExpiry(t *testing.T) {
 	// Asking the agent anything counts as activity, so the wait has to be a
 	// wait rather than a poll.
 	const timeout = 100 * time.Millisecond
-	_, client := start(t, timeout)
+	server, _ := start(t, timeout)
 
-	client.PutComposite("/a.kdbx", []byte("a"))
+	server.PutComposite("/a.kdbx", []byte("a"))
 	time.Sleep(timeout + 2*time.Second)
 
-	if _, ok := client.Composite("/a.kdbx"); ok {
+	if _, ok := server.Composite("/a.kdbx"); ok {
 		t.Fatal("the agent still holds a key long after its timeout")
 	}
 }
@@ -170,7 +153,7 @@ func TestExpiry(t *testing.T) {
 // keys locked, and gives them back only for the login password.
 func TestQuickUnlock(t *testing.T) {
 	const timeout = 100 * time.Millisecond
-	server, client := start(t, timeout, func(s *Server) {
+	server, _ := start(t, timeout, func(s *Server) {
 		s.CheckPassword = func(p []byte) error {
 			if string(p) != "login" {
 				return errors.New("wrong")
@@ -179,22 +162,22 @@ func TestQuickUnlock(t *testing.T) {
 		}
 	})
 
-	client.PutComposite("/a.kdbx", []byte("a"))
+	server.PutComposite("/a.kdbx", []byte("a"))
 	time.Sleep(timeout + 2*time.Second)
 
-	if held, locked := client.Held("/a.kdbx"); held || !locked {
+	if held, locked := server.Held("/a.kdbx"); held || !locked {
 		t.Fatalf("Held() = %v, %v after the timeout, want false, true", held, locked)
 	}
 	if _, ok := server.Composite("/a.kdbx"); ok {
 		t.Fatal("the agent hands out a locked key in process")
 	}
-	if err := client.QuickUnlock([]byte("nope")); err == nil {
+	if err := server.QuickUnlock([]byte("nope")); err == nil {
 		t.Fatal("QuickUnlock() accepted a wrong password")
 	}
-	if err := client.QuickUnlock([]byte("login")); err != nil {
+	if err := server.QuickUnlock([]byte("login")); err != nil {
 		t.Fatalf("QuickUnlock() = %v", err)
 	}
-	if got, ok := client.Composite("/a.kdbx"); !ok || string(got) != "a" {
+	if got, ok := server.Composite("/a.kdbx"); !ok || string(got) != "a" {
 		t.Fatalf("Composite() = %q, %v after a quick unlock", got, ok)
 	}
 }
@@ -215,14 +198,14 @@ sleep 5
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 
-	_, client := start(t, -1, func(s *Server) {
+	server, _ := start(t, -1, func(s *Server) {
 		s.ScreenLock = true
 		s.CheckPassword = func([]byte) error { return nil }
 	})
-	client.PutComposite("/a.kdbx", []byte("a"))
+	server.PutComposite("/a.kdbx", []byte("a"))
 	time.Sleep(2 * time.Second)
 
-	if held, locked := client.Held("/a.kdbx"); held || !locked {
+	if held, locked := server.Held("/a.kdbx"); held || !locked {
 		t.Fatalf("Held() = %v, %v after the screen locked, want false, true", held, locked)
 	}
 }
@@ -231,32 +214,53 @@ sleep 5
 // agent replace what it held rather than unlock it.
 func TestFullUnlockWhileLocked(t *testing.T) {
 	const timeout = 100 * time.Millisecond
-	_, client := start(t, timeout, func(s *Server) {
+	server, _ := start(t, timeout, func(s *Server) {
 		s.CheckPassword = func([]byte) error { return nil }
 	})
 
-	client.PutComposite("/a.kdbx", []byte("a"))
+	server.PutComposite("/a.kdbx", []byte("a"))
 	time.Sleep(timeout + 2*time.Second)
-	client.PutComposite("/b.kdbx", []byte("b"))
+	server.PutComposite("/b.kdbx", []byte("b"))
 
-	if held, locked := client.Held("/a.kdbx"); held || locked {
+	if held, locked := server.Held("/a.kdbx"); held || locked {
 		t.Fatalf("Held(a) = %v, %v, want the key gone", held, locked)
 	}
-	if _, ok := client.Composite("/b.kdbx"); !ok {
+	if _, ok := server.Composite("/b.kdbx"); !ok {
 		t.Fatal("the new key is not usable")
+	}
+}
+
+// TestSameKeyUnlocks checks that opening the database with its passphrase
+// while the agent is locked unlocks it without losing the derived keys.
+func TestSameKeyUnlocks(t *testing.T) {
+	const timeout = 100 * time.Millisecond
+	server, _ := start(t, timeout, func(s *Server) {
+		s.CheckPassword = func([]byte) error { return nil }
+	})
+
+	server.PutComposite("/a.kdbx", []byte("a"))
+	server.PutDerived("/a.kdbx", []byte("f"), []byte("k"))
+	time.Sleep(timeout + 2*time.Second)
+	server.PutComposite("/a.kdbx", []byte("a"))
+
+	if held, locked := server.Held("/a.kdbx"); !held || locked {
+		t.Fatalf("Held() = %v, %v, want unlocked", held, locked)
+	}
+	if _, ok := server.Derived("/a.kdbx", []byte("f")); !ok {
+		t.Error("the derived key was lost")
 	}
 }
 
 // TestActivityDefersExpiry checks the other half: an agent in use stays
 // unlocked.
 func TestActivityDefersExpiry(t *testing.T) {
-	_, client := start(t, 300*time.Millisecond)
+	server, _ := start(t, 300*time.Millisecond)
 
-	client.PutComposite("/a.kdbx", []byte("a"))
+	server.PutComposite("/a.kdbx", []byte("a"))
 
 	for range 6 {
 		time.Sleep(50 * time.Millisecond)
-		if _, ok := client.Composite("/a.kdbx"); !ok {
+		if _, ok := server.Composite("/a.kdbx"); !ok {
 			t.Fatal("the agent forgot a key that was being used")
 		}
 	}
@@ -330,6 +334,12 @@ func TestStop(t *testing.T) {
 func TestUnknownOperation(t *testing.T) {
 	_, client := start(t, -1)
 
+	// What used to hand out keys is gone.
+	for _, op := range []string{"derive", "unlock", "cache"} {
+		if _, err := client.do(Request{Op: op}); err == nil {
+			t.Errorf("%s is still answered", op)
+		}
+	}
 	if _, err := client.do(Request{Op: "nonsense"}); err == nil {
 		t.Error("the agent accepted an operation it does not have")
 	}

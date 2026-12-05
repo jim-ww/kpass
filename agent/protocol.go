@@ -2,9 +2,9 @@
 // process, so that a passphrase is typed once rather than once per command and
 // the deliberately slow key derivation is paid for once rather than every time.
 //
-// It is the local half of what a browser extension will talk to as well: a
-// resident process that holds what is needed to read a database, and nothing
-// that is not.
+// The keys never leave it. Commands that need the database run inside the
+// agent, sent there by the client, and the browser integration runs inside it
+// too; the socket offers nothing that returns a key.
 package agent
 
 import (
@@ -14,35 +14,19 @@ import (
 	"time"
 )
 
-// The operations a client can ask for.
+// The operations a client can ask for. None of them hands out keys: commands
+// that need the database run inside the agent.
 const (
 	OpStatus  = "status"
-	OpUnlock  = "unlock"
-	OpDerive  = "derive"
-	OpCache   = "cache"
-	OpForget  = "forget"
 	OpLock    = "lock"
-	OpList    = "list"
 	OpStop    = "stop"
 	OpVersion = "version"
-	OpQuick   = "quick-unlock"
 	OpRun     = "run"
 )
 
-// Request is one message from a client. Byte fields travel as base64, which is
-// what encoding/json does with []byte.
+// Request is one message from a client.
 type Request struct {
-	Op   string `json:"op"`
-	Path string `json:"path,omitempty"`
-
-	// Composite is the hashed combination of a database's credentials.
-	Composite []byte `json:"composite,omitempty"`
-	// Fingerprint identifies one set of key derivation parameters.
-	Fingerprint []byte `json:"fingerprint,omitempty"`
-	// Key is a derived key being handed to the agent to remember.
-	Key []byte `json:"key,omitempty"`
-	// Password is the user's login password, for a quick unlock.
-	Password []byte `json:"password,omitempty"`
+	Op string `json:"op"`
 
 	// A command to run: its arguments, the directory and environment it was
 	// given, and whether its input is a terminal.
@@ -54,14 +38,7 @@ type Request struct {
 
 // Response is one reply. Error is empty when the request succeeded.
 type Response struct {
-	Error string `json:"error,omitempty"`
-	Found bool   `json:"found,omitempty"`
-	// Locked is set when the keys are held but a quick unlock is needed.
-	Locked bool `json:"locked,omitempty"`
-
-	Composite []byte `json:"composite,omitempty"`
-	Key       []byte `json:"key,omitempty"`
-
+	Error  string  `json:"error,omitempty"`
 	Status *Status `json:"status,omitempty"`
 }
 

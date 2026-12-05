@@ -2,6 +2,7 @@ package agent
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/hex"
 	"encoding/json"
@@ -174,7 +175,6 @@ func (s *Server) serve(conn net.Conn) {
 	// A client that connects and says nothing must not hold the agent open.
 	conn.SetDeadline(time.Now().Add(30 * time.Second))
 
-	notified := false
 	reader := bufio.NewReader(conn)
 	encoder := json.NewEncoder(conn)
 
@@ -195,21 +195,7 @@ func (s *Server) serve(conn net.Conn) {
 			return
 		}
 
-		var resp Response
-		if req.Op == OpQuick {
-			resp = s.quickUnlock(req.Password)
-		} else {
-			resp = s.handle(req)
-		}
-		if req.Op == OpDerive && resp.Found && !notified && s.Notify != nil {
-			notified = true
-			who := peerName(conn)
-			if who == "" {
-				who = "a client"
-			}
-			s.Notify(who + " used the keys for " + filepath.Base(req.Path))
-		}
-		if err := encoder.Encode(resp); err != nil {
+		if err := encoder.Encode(s.handle(req)); err != nil {
 			return
 		}
 		conn.SetDeadline(time.Now().Add(30 * time.Second))
@@ -228,59 +214,10 @@ func (s *Server) handle(req Request) Response {
 	case OpStatus:
 		return Response{Status: s.status()}
 
-	case OpUnlock:
-		if req.Path == "" || len(req.Composite) == 0 {
-			return Response{Error: "unlock needs a database and a composite key"}
-		}
-		if s.locked {
-			// The full credentials start afresh rather than unlock what is
-			// held, which a client could otherwise do with any key at all.
-			s.wipeAll()
-		}
-		s.entryFor(req.Path).composite = slices.Clone(req.Composite)
-		s.log().Info("holding keys", "database", req.Path)
-		return Response{}
-
-	case OpDerive:
-		held, ok := s.keys[req.Path]
-		if !ok || len(held.composite) == 0 {
-			return Response{}
-		}
-		if s.locked {
-			return Response{Locked: true}
-		}
-		if len(req.Fingerprint) > 0 {
-			if key, ok := held.derived[hex.EncodeToString(req.Fingerprint)]; ok {
-				return Response{Found: true, Composite: held.composite, Key: slices.Clone(key)}
-			}
-		}
-		return Response{Found: true, Composite: slices.Clone(held.composite)}
-
-	case OpCache:
-		if req.Path == "" || len(req.Fingerprint) == 0 || len(req.Key) == 0 {
-			return Response{Error: "caching a derived key needs a database, a fingerprint and a key"}
-		}
-		if s.locked {
-			return Response{}
-		}
-		held := s.entryFor(req.Path)
-		held.derived[hex.EncodeToString(req.Fingerprint)] = slices.Clone(req.Key)
-		return Response{}
-
-	case OpForget:
-		if req.Path == "" {
-			return Response{Error: "forget needs a database"}
-		}
-		s.wipe(req.Path)
-		return Response{}
-
 	case OpLock:
 		s.wipeAll()
 		s.log().Info("agent locked")
 		return Response{}
-
-	case OpList:
-		return Response{Status: s.status()}
 
 	case OpStop:
 		if s.stop != nil {
@@ -489,13 +426,22 @@ func (s *Server) Composite(path string) ([]byte, bool) {
 	return slices.Clone(held.composite), true
 }
 
-// PutComposite stores the composite key for a database.
+// PutComposite stores the composite key for a database. A command only
+// stores one it has opened the database with, so while locked, the same key
+// unlocks the agent, and another one starts afresh.
 func (s *Server) PutComposite(path string, composite []byte) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.lastUsed = time.Now()
 	if s.locked {
-		return
+		held, ok := s.keys[path]
+		if !ok || !bytes.Equal(held.composite, composite) {
+			s.wipeAll()
+		}
+		s.locked = false
+	}
+	if _, ok := s.keys[path]; !ok {
+		s.log().Info("holding keys", "database", path)
 	}
 	s.entryFor(path).composite = slices.Clone(composite)
 }
@@ -522,9 +468,6 @@ func (s *Server) PutDerived(path string, fingerprint, key []byte) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.lastUsed = time.Now()
-	if s.locked {
-		return
-	}
 	s.entryFor(path).derived[hex.EncodeToString(fingerprint)] = slices.Clone(key)
 }
 
