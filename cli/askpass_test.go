@@ -104,3 +104,30 @@ func TestAskpassApprovesWithLoginPassword(t *testing.T) {
 		t.Error("a wrong login password approved")
 	}
 }
+
+// TestOfferQuickUnlock checks the prompt after a first unlock: the login
+// password sets quick unlock up, a wrong one three times declines it.
+func TestOfferQuickUnlock(t *testing.T) {
+	check := func(p []byte) error {
+		if string(p) != "login" {
+			return errors.New("wrong")
+		}
+		return nil
+	}
+	for _, tt := range []struct {
+		answer string
+		wanted bool
+	}{{"login", false}, {"nope", false}, {"", false}} {
+		server := runAgentServer(t, check)
+		r := &runner{ctx: t.Context(), io: IO{Out: io.Discard, Err: io.Discard}, keys: server}
+		r.prompts = &prompter{ctx: t.Context(), out: io.Discard, tty: true,
+			secret: func(string) ([]byte, error) { return []byte(tt.answer), nil }}
+		r.offerQuickUnlock()
+		if server.QuickUnlockWanted() != tt.wanted {
+			t.Errorf("answer %q: still wanted = %v", tt.answer, !tt.wanted)
+		}
+		if err := server.QuickUnlock([]byte("login")); err != nil {
+			t.Errorf("answer %q: QuickUnlock() on an unlocked agent = %v", tt.answer, err)
+		}
+	}
+}

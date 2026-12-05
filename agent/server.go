@@ -2,7 +2,6 @@ package agent
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"encoding/hex"
 	"encoding/json"
@@ -28,8 +27,9 @@ type Server struct {
 	Timeout time.Duration
 	// Logger receives what the agent does. Nil discards it.
 	Logger *slog.Logger
-	// CheckPassword checks the user's login password, for a quick unlock.
-	// Without it, locking wipes the keys instead.
+	// CheckPassword checks the user's login password, before quick unlock is
+	// set up and before a new browser is let in. Without it, there is no quick
+	// unlock: locking wipes the keys.
 	CheckPassword func(password []byte) error
 	// ScreenLock locks the agent when the screen locks or the machine sleeps.
 	ScreenLock bool
@@ -41,13 +41,18 @@ type Server struct {
 
 	// quick serialises quick unlocks, so that the delay after a wrong password
 	// cannot be sidestepped by asking in parallel.
-	quick    sync.Mutex
-	locked   bool
-	mu       sync.Mutex
-	keys     map[string]*entry
-	started  time.Time
-	lastUsed time.Time
-	stop     context.CancelFunc
+	quick  sync.Mutex
+	locked bool
+	// sealed holds each database's keys while locked, sealed to quickPub.
+	sealed        map[string][]byte
+	quickSalt     []byte
+	quickPub      *[32]byte
+	quickDeclined bool
+	mu            sync.Mutex
+	keys          map[string]*entry
+	started       time.Time
+	lastUsed      time.Time
+	stop          context.CancelFunc
 }
 
 // entry is what the agent remembers about one database.
@@ -264,38 +269,36 @@ func (s *Server) touch() {
 func (s *Server) Held(path string) (held, locked bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	entry, ok := s.keys[path]
-	if !ok || !entry.hasComposite() {
-		return false, false
+	if s.locked {
+		_, sealed := s.sealed[path]
+		return false, sealed
 	}
-	return !s.locked, s.locked
+	entry, ok := s.keys[path]
+	return ok && entry.hasComposite(), false
 }
 
 // QuickUnlock lets the agent use the keys it holds again, once it has checked
 // the user's login password.
 func (s *Server) QuickUnlock(password []byte) error {
-	if resp := s.quickUnlock(password); resp.Error != "" {
-		return errors.New(resp.Error)
-	}
-	return nil
+	return s.quickUnlock(password)
 }
 
 // lockAway locks the agent because the user seems to have gone: the keys are
-// kept for a quick unlock when the login password can be checked, and wiped
-// otherwise.
+// sealed for a quick unlock when that is set up, and wiped otherwise.
 func (s *Server) lockAway(reason string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if len(s.keys) == 0 || s.locked {
 		return
 	}
-	if s.CheckPassword == nil {
-		s.wipeAll()
-		s.log().Info("agent locked", "reason", reason)
-		return
+	if s.quickPub != nil {
+		if err := s.seal(); err == nil {
+			s.log().Info("agent locked; the login password unlocks it", "reason", reason)
+			return
+		}
 	}
-	s.locked = true
-	s.log().Info("agent locked; the login password unlocks it", "reason", reason)
+	s.wipeAll()
+	s.log().Info("agent locked", "reason", reason)
 }
 
 func (s *Server) forgetAll() {
@@ -308,7 +311,7 @@ func (s *Server) wipeAll() {
 	for path := range s.keys {
 		s.wipe(path)
 	}
-	s.locked = false
+	s.sealed, s.locked = nil, false
 }
 
 // CheckLogin checks the user's login password, as a quick unlock does.
@@ -333,37 +336,15 @@ func (s *Server) checkLogin(password []byte) error {
 	return nil
 }
 
-// quickUnlock lets the keys be used again after the user's login password has
-// been checked.
-func (s *Server) quickUnlock(password []byte) Response {
-	defer clear(password)
-	s.quick.Lock()
-	defer s.quick.Unlock()
-
-	s.mu.Lock()
-	locked := s.locked
-	s.mu.Unlock()
-	if !locked {
-		return Response{}
-	}
-	if err := s.checkLogin(password); err != nil {
-		return Response{Error: err.Error()}
-	}
-
-	s.mu.Lock()
-	s.locked = false
-	s.lastUsed = time.Now()
-	s.mu.Unlock()
-	s.log().Info("agent unlocked with the login password")
-	return Response{}
-}
-
 func (s *Server) status() *Status {
 	paths := make([]string, 0, len(s.keys))
 	derived := 0
 	for path, held := range s.keys {
 		paths = append(paths, path)
 		derived += len(held.derived)
+	}
+	for path := range s.sealed {
+		paths = append(paths, path)
 	}
 	slices.Sort(paths)
 
@@ -445,24 +426,16 @@ func (s *Server) Composite(path string) ([]byte, bool) {
 }
 
 // PutComposite stores the composite key for a database. A command only
-// stores one it has opened the database with, so while locked, the same key
-// unlocks the agent, and another one starts afresh.
+// stores one it has opened the database with, so it also unlocks a locked
+// agent, in place of what was sealed.
 func (s *Server) PutComposite(path string, composite []byte) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.lastUsed = time.Now()
 	if s.locked {
-		held, ok := s.keys[path]
-		same := false
-		if ok {
-			current, _ := held.composite.read()
-			same = bytes.Equal(current, composite)
-			clear(current)
-		}
-		if !same {
-			s.wipeAll()
-		}
-		s.locked = false
+		// The passphrase was typed instead of the login password: what was
+		// sealed gives way to what was just opened.
+		s.sealed, s.locked = nil, false
 	}
 	held := s.entryFor(path)
 	if !held.hasComposite() {

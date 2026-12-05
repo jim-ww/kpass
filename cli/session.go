@@ -93,7 +93,33 @@ func (r *runner) open() (*kdbx.DB, error) {
 	if r.keys != nil {
 		opts = append(opts, kdbx.WithKeyStore(r.keys))
 	}
-	return kdbx.Open(path, creds, opts...)
+	db, err := kdbx.Open(path, creds, opts...)
+	if err == nil && len(creds.Password) > 0 && r.keys != nil && r.keys.QuickUnlockWanted() {
+		r.offerQuickUnlock()
+	}
+	return db, err
+}
+
+// offerQuickUnlock asks for the login password once the agent has been
+// unlocked with the passphrase, so that it can be unlocked with that after it
+// locks itself.
+func (r *runner) offerQuickUnlock() {
+	p := r.prompter()
+	if !p.tty {
+		return
+	}
+	for range 3 {
+		pass, err := p.passphrase("Login password, to unlock with after the agent locks (empty to skip): ")
+		if err != nil || len(pass) == 0 {
+			break
+		}
+		err = r.keys.SetUpQuickUnlock(pass)
+		if err == nil {
+			return
+		}
+		fmt.Fprintln(r.io.Err, err)
+	}
+	r.keys.DeclineQuickUnlock()
 }
 
 // openAsking unlocks the database with credentials typed now, never with the

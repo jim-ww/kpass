@@ -208,6 +208,9 @@ type keyAgent interface {
 	kdbx.KeyStore
 	Held(path string) (held, locked bool)
 	QuickUnlock(password []byte) error
+	QuickUnlockWanted() bool
+	SetUpQuickUnlock(password []byte) error
+	DeclineQuickUnlock()
 }
 
 // runForwarded runs a command a client sent, against the keys the agent holds.

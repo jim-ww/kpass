@@ -149,28 +149,55 @@ func TestExpiry(t *testing.T) {
 	}
 }
 
-// TestQuickUnlock checks that an idle agent with a password check keeps its
-// keys locked, and gives them back only for the login password.
-func TestQuickUnlock(t *testing.T) {
-	const timeout = 100 * time.Millisecond
-	server, _ := start(t, timeout, func(s *Server) {
+// loginIs is a login password check that accepts only the given password.
+func loginIs(want string) func(*Server) {
+	return func(s *Server) {
 		s.CheckPassword = func(p []byte) error {
-			if string(p) != "login" {
+			if string(p) != want {
 				return errors.New("wrong")
 			}
 			return nil
 		}
-	})
+	}
+}
+
+// TestQuickUnlock checks that an idle agent with quick unlock set up seals
+// its keys, and gives them back only for the login password.
+func TestQuickUnlock(t *testing.T) {
+	const timeout = 100 * time.Millisecond
+	server, _ := start(t, timeout, loginIs("login"))
+	if !server.QuickUnlockWanted() {
+		t.Fatal("quick unlock not offered")
+	}
+	if err := server.SetUpQuickUnlock([]byte("nope")); err == nil {
+		t.Fatal("set up with a wrong login password")
+	}
+	if err := server.SetUpQuickUnlock([]byte("login")); err != nil {
+		t.Fatalf("SetUpQuickUnlock() = %v", err)
+	}
+	if server.QuickUnlockWanted() {
+		t.Error("quick unlock still offered once set up")
+	}
 
 	server.PutComposite("/a.kdbx", []byte("a"))
+	server.PutDerived("/a.kdbx", []byte("f"), []byte("k"))
 	time.Sleep(timeout + 2*time.Second)
 
 	if held, locked := server.Held("/a.kdbx"); held || !locked {
 		t.Fatalf("Held() = %v, %v after the timeout, want false, true", held, locked)
 	}
+	server.mu.Lock()
+	live, sealed := len(server.keys), len(server.sealed)
+	server.mu.Unlock()
+	if live != 0 || sealed != 1 {
+		t.Fatalf("while locked: %d keys in the clear, %d sealed; want 0 and 1", live, sealed)
+	}
 	if _, ok := server.Composite("/a.kdbx"); ok {
 		t.Fatal("the agent hands out a locked key in process")
 	}
+
+	// Unlocking needs the login password, not the system's check of it.
+	server.CheckPassword = func([]byte) error { return errors.New("unavailable") }
 	if err := server.QuickUnlock([]byte("nope")); err == nil {
 		t.Fatal("QuickUnlock() accepted a wrong password")
 	}
@@ -179,6 +206,23 @@ func TestQuickUnlock(t *testing.T) {
 	}
 	if got, ok := server.Composite("/a.kdbx"); !ok || string(got) != "a" {
 		t.Fatalf("Composite() = %q, %v after a quick unlock", got, ok)
+	}
+	if got, ok := server.Derived("/a.kdbx", []byte("f")); !ok || string(got) != "k" {
+		t.Errorf("Derived() = %q, %v after a quick unlock", got, ok)
+	}
+}
+
+// TestLockWithoutQuickUnlock checks that, with quick unlock not set up,
+// locking wipes the keys.
+func TestLockWithoutQuickUnlock(t *testing.T) {
+	const timeout = 100 * time.Millisecond
+	server, _ := start(t, timeout, loginIs("login"))
+	server.DeclineQuickUnlock()
+	server.PutComposite("/a.kdbx", []byte("a"))
+	time.Sleep(timeout + 2*time.Second)
+
+	if held, locked := server.Held("/a.kdbx"); held || locked {
+		t.Fatalf("Held() = %v, %v, want the keys gone", held, locked)
 	}
 }
 
@@ -198,10 +242,10 @@ sleep 5
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 
-	server, _ := start(t, -1, func(s *Server) {
-		s.ScreenLock = true
-		s.CheckPassword = func([]byte) error { return nil }
-	})
+	server, _ := start(t, -1, loginIs("login"), func(s *Server) { s.ScreenLock = true })
+	if err := server.SetUpQuickUnlock([]byte("login")); err != nil {
+		t.Fatal(err)
+	}
 	server.PutComposite("/a.kdbx", []byte("a"))
 	time.Sleep(2 * time.Second)
 
@@ -210,44 +254,30 @@ sleep 5
 	}
 }
 
-// TestFullUnlockWhileLocked checks that full credentials given to a locked
-// agent replace what it held rather than unlock it.
-func TestFullUnlockWhileLocked(t *testing.T) {
+// TestPassphraseWhileLocked checks that a database opened with its
+// passphrase while the agent is locked unlocks it, in place of what was
+// sealed, keeping the derived key that open computed.
+func TestPassphraseWhileLocked(t *testing.T) {
 	const timeout = 100 * time.Millisecond
-	server, _ := start(t, timeout, func(s *Server) {
-		s.CheckPassword = func([]byte) error { return nil }
-	})
+	server, _ := start(t, timeout, loginIs("login"))
+	if err := server.SetUpQuickUnlock([]byte("login")); err != nil {
+		t.Fatal(err)
+	}
 
 	server.PutComposite("/a.kdbx", []byte("a"))
+	server.PutComposite("/b.kdbx", []byte("b"))
 	time.Sleep(timeout + 2*time.Second)
+	server.PutDerived("/b.kdbx", []byte("f"), []byte("k"))
 	server.PutComposite("/b.kdbx", []byte("b"))
 
+	if held, locked := server.Held("/b.kdbx"); !held || locked {
+		t.Fatalf("Held(b) = %v, %v, want unlocked", held, locked)
+	}
+	if _, ok := server.Derived("/b.kdbx", []byte("f")); !ok {
+		t.Error("the derived key from the open was lost")
+	}
 	if held, locked := server.Held("/a.kdbx"); held || locked {
-		t.Fatalf("Held(a) = %v, %v, want the key gone", held, locked)
-	}
-	if _, ok := server.Composite("/b.kdbx"); !ok {
-		t.Fatal("the new key is not usable")
-	}
-}
-
-// TestSameKeyUnlocks checks that opening the database with its passphrase
-// while the agent is locked unlocks it without losing the derived keys.
-func TestSameKeyUnlocks(t *testing.T) {
-	const timeout = 100 * time.Millisecond
-	server, _ := start(t, timeout, func(s *Server) {
-		s.CheckPassword = func([]byte) error { return nil }
-	})
-
-	server.PutComposite("/a.kdbx", []byte("a"))
-	server.PutDerived("/a.kdbx", []byte("f"), []byte("k"))
-	time.Sleep(timeout + 2*time.Second)
-	server.PutComposite("/a.kdbx", []byte("a"))
-
-	if held, locked := server.Held("/a.kdbx"); !held || locked {
-		t.Fatalf("Held() = %v, %v, want unlocked", held, locked)
-	}
-	if _, ok := server.Derived("/a.kdbx", []byte("f")); !ok {
-		t.Error("the derived key was lost")
+		t.Errorf("Held(a) = %v, %v, want it gone with the rest of what was sealed", held, locked)
 	}
 }
 

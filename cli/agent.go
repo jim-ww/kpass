@@ -382,10 +382,17 @@ func (v *agentVault) Unlock() error {
 		_, err := kdbx.Open(v.path, kdbx.Credentials{KeyFile: v.keyFile}, kdbx.WithKeyStore(v.server))
 		return err
 	}
-	return v.ask("kpass: passphrase for "+filepath.Base(v.path), func(pass []byte) error {
+	err := v.ask("kpass: passphrase for "+filepath.Base(v.path), func(pass []byte) error {
 		_, err := kdbx.Open(v.path, kdbx.Credentials{Password: pass, KeyFile: v.keyFile}, kdbx.WithKeyStore(v.server))
 		return err
 	})
+	if err == nil && v.server.QuickUnlockWanted() {
+		pass, askErr := askpass(v.askpass, "kpass: login password, to unlock with after the agent locks (empty to skip)")
+		if askErr != nil || len(pass) == 0 || v.server.SetUpQuickUnlock(pass) != nil {
+			v.server.DeclineQuickUnlock()
+		}
+	}
+	return err
 }
 
 // approve lets a new browser in once the user has typed their login password,

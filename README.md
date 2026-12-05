@@ -67,9 +67,15 @@ While it runs, commands run inside it and only their output comes back: the
 keys never leave the agent, so nothing can take them and decrypt the file
 later. On Linux the agent keeps them in the kernel keyring of one of its
 threads, which no other process can read.
-After `KPASS_AGENT_TIMEOUT` idle, when the screen locks or before suspend
-(seen through `dbus-monitor`, if there is one) it locks, and your login password unlocks it
-again (checked with PAM's `unix_chkpwd`; without it the keys are forgotten).
+
+It locks after `KPASS_AGENT_TIMEOUT` idle, when the screen locks and before
+suspend (seen through `dbus-monitor`, if there is one). After the first unlock
+it asks for your login password, checked with PAM's `unix_chkpwd`; given, a
+locked agent opens again with that instead of the passphrase. A locked agent
+holds its keys only sealed to a key derived from that password, so reading its
+memory gets nothing without guessing the password. Skipped, or without
+`unix_chkpwd`, locking forgets the keys. Nothing of this is written to disk.
+
 `kpass lock` forgets the keys. With `KPASS_NOTIFY` set, each use of the keys
 shows a desktop notification naming the command, so unexpected access stands
 out.
