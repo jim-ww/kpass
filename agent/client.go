@@ -121,6 +121,23 @@ func (c *Client) Composite(path string) ([]byte, bool) {
 	return resp.Composite, true
 }
 
+// Held reports whether the agent holds a database's keys, and whether it
+// needs a quick unlock before it will use them.
+func (c *Client) Held(path string) (held, locked bool) {
+	resp, err := c.do(Request{Op: OpDerive, Path: path})
+	if err != nil {
+		return false, false
+	}
+	return resp.Found, resp.Locked
+}
+
+// QuickUnlock lets the agent use the keys it holds again, once it has checked
+// the user's login password.
+func (c *Client) QuickUnlock(password []byte) error {
+	_, err := c.do(Request{Op: OpQuick, Password: password})
+	return err
+}
+
 // PutComposite hands a database's composite key to the agent.
 func (c *Client) PutComposite(path string, composite []byte) {
 	c.do(Request{Op: OpUnlock, Path: path, Composite: composite})

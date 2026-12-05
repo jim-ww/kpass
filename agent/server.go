@@ -27,7 +27,15 @@ type Server struct {
 	Timeout time.Duration
 	// Logger receives what the agent does. Nil discards it.
 	Logger *slog.Logger
+	// CheckPassword checks the user's login password for a quick unlock. Nil
+	// uses unix_chkpwd when there is one; without either, being idle wipes
+	// the keys instead of locking them.
+	CheckPassword func(password []byte) error
 
+	// quick serialises quick unlocks, so that the delay after a wrong password
+	// cannot be sidestepped by asking in parallel.
+	quick    sync.Mutex
+	locked   bool
 	mu       sync.Mutex
 	keys     map[string]*entry
 	started  time.Time
@@ -88,6 +96,9 @@ func (s *Server) Run(ctx context.Context) error {
 	s.started = time.Now()
 	s.lastUsed = time.Now()
 	s.stop = cancel
+	if s.CheckPassword == nil {
+		s.CheckPassword = chkpwd()
+	}
 	s.mu.Unlock()
 
 	s.log().Info("agent started", "socket", socket, "timeout", s.timeout())
@@ -112,9 +123,10 @@ func (s *Server) Run(ctx context.Context) error {
 	}
 }
 
-// expire drops every key once the agent has been idle for the timeout. An agent
-// holding nothing is harmless, so it keeps running and can be unlocked again
-// without being restarted.
+// expire locks the agent once it has been idle for the timeout. With a way to
+// check the login password, the keys are kept for a quick unlock, as KeePassXC
+// does; otherwise they are wiped. An agent holding nothing is harmless, so it
+// keeps running and can be unlocked again without being restarted.
 func (s *Server) expire(ctx context.Context) {
 	if s.timeout() <= 0 {
 		return
@@ -133,10 +145,20 @@ func (s *Server) expire(ctx context.Context) {
 			held := len(s.keys)
 			s.mu.Unlock()
 
-			if held > 0 && idle >= s.timeout() {
+			if held == 0 || idle < s.timeout() {
+				continue
+			}
+			if s.CheckPassword == nil {
 				s.forgetAll()
 				s.log().Info("agent locked after being idle", "idle", idle.Round(time.Second))
+				continue
 			}
+			s.mu.Lock()
+			if !s.locked {
+				s.locked = true
+				s.log().Info("agent locked after being idle; the login password unlocks it", "idle", idle.Round(time.Second))
+			}
+			s.mu.Unlock()
 		}
 	}
 }
@@ -164,7 +186,12 @@ func (s *Server) serve(conn net.Conn) {
 			return
 		}
 
-		resp := s.handle(req)
+		var resp Response
+		if req.Op == OpQuick {
+			resp = s.quickUnlock(req.Password)
+		} else {
+			resp = s.handle(req)
+		}
 		if err := encoder.Encode(resp); err != nil {
 			return
 		}
@@ -188,14 +215,22 @@ func (s *Server) handle(req Request) Response {
 		if req.Path == "" || len(req.Composite) == 0 {
 			return Response{Error: "unlock needs a database and a composite key"}
 		}
+		if s.locked {
+			// The full credentials start afresh rather than unlock what is
+			// held, which a client could otherwise do with any key at all.
+			s.wipeAll()
+		}
 		s.entryFor(req.Path).composite = slices.Clone(req.Composite)
 		s.log().Info("holding keys", "database", req.Path)
 		return Response{}
 
 	case OpDerive:
 		held, ok := s.keys[req.Path]
-		if !ok {
+		if !ok || len(held.composite) == 0 {
 			return Response{}
+		}
+		if s.locked {
+			return Response{Locked: true}
 		}
 		if len(req.Fingerprint) > 0 {
 			if key, ok := held.derived[hex.EncodeToString(req.Fingerprint)]; ok {
@@ -207,6 +242,9 @@ func (s *Server) handle(req Request) Response {
 	case OpCache:
 		if req.Path == "" || len(req.Fingerprint) == 0 || len(req.Key) == 0 {
 			return Response{Error: "caching a derived key needs a database, a fingerprint and a key"}
+		}
+		if s.locked {
+			return Response{}
 		}
 		held := s.entryFor(req.Path)
 		held.derived[hex.EncodeToString(req.Fingerprint)] = slices.Clone(req.Key)
@@ -220,9 +258,7 @@ func (s *Server) handle(req Request) Response {
 		return Response{}
 
 	case OpLock:
-		for path := range s.keys {
-			s.wipe(path)
-		}
+		s.wipeAll()
 		s.log().Info("agent locked")
 		return Response{}
 
@@ -268,9 +304,41 @@ func (s *Server) wipe(path string) {
 func (s *Server) forgetAll() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.wipeAll()
+}
+
+func (s *Server) wipeAll() {
 	for path := range s.keys {
 		s.wipe(path)
 	}
+	s.locked = false
+}
+
+// quickUnlock lets the keys be used again after the user's login password has
+// been checked.
+func (s *Server) quickUnlock(password []byte) Response {
+	defer clear(password)
+	s.quick.Lock()
+	defer s.quick.Unlock()
+
+	s.mu.Lock()
+	locked := s.locked
+	s.mu.Unlock()
+	if !locked {
+		return Response{}
+	}
+	if err := s.CheckPassword(password); err != nil {
+		s.log().Warn("quick unlock refused", "err", err)
+		time.Sleep(2 * time.Second)
+		return Response{Error: "wrong login password"}
+	}
+
+	s.mu.Lock()
+	s.locked = false
+	s.lastUsed = time.Now()
+	s.mu.Unlock()
+	s.log().Info("agent unlocked with the login password")
+	return Response{}
 }
 
 func (s *Server) status() *Status {
@@ -289,6 +357,7 @@ func (s *Server) status() *Status {
 		IdleFor:    time.Since(s.lastUsed).Round(time.Second),
 		Databases:  paths,
 		DerivedFor: derived,
+		Locked:     s.locked,
 	}
 }
 
@@ -352,7 +421,7 @@ func (s *Server) Composite(path string) ([]byte, bool) {
 	s.lastUsed = time.Now()
 
 	held, ok := s.keys[path]
-	if !ok {
+	if !ok || s.locked || len(held.composite) == 0 {
 		return nil, false
 	}
 	return slices.Clone(held.composite), true
@@ -363,6 +432,9 @@ func (s *Server) PutComposite(path string, composite []byte) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.lastUsed = time.Now()
+	if s.locked {
+		return
+	}
 	s.entryFor(path).composite = slices.Clone(composite)
 }
 
@@ -373,7 +445,7 @@ func (s *Server) Derived(path string, fingerprint []byte) ([]byte, bool) {
 	s.lastUsed = time.Now()
 
 	held, ok := s.keys[path]
-	if !ok {
+	if !ok || s.locked {
 		return nil, false
 	}
 	key, ok := held.derived[hex.EncodeToString(fingerprint)]
@@ -388,6 +460,9 @@ func (s *Server) PutDerived(path string, fingerprint, key []byte) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.lastUsed = time.Now()
+	if s.locked {
+		return
+	}
 	s.entryFor(path).derived[hex.EncodeToString(fingerprint)] = slices.Clone(key)
 }
 

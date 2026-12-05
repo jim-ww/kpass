@@ -25,6 +25,7 @@ const (
 	OpList    = "list"
 	OpStop    = "stop"
 	OpVersion = "version"
+	OpQuick   = "quick-unlock"
 )
 
 // Request is one message from a client. Byte fields travel as base64, which is
@@ -39,12 +40,16 @@ type Request struct {
 	Fingerprint []byte `json:"fingerprint,omitempty"`
 	// Key is a derived key being handed to the agent to remember.
 	Key []byte `json:"key,omitempty"`
+	// Password is the user's login password, for a quick unlock.
+	Password []byte `json:"password,omitempty"`
 }
 
 // Response is one reply. Error is empty when the request succeeded.
 type Response struct {
 	Error string `json:"error,omitempty"`
 	Found bool   `json:"found,omitempty"`
+	// Locked is set when the keys are held but a quick unlock is needed.
+	Locked bool `json:"locked,omitempty"`
 
 	Composite []byte `json:"composite,omitempty"`
 	Key       []byte `json:"key,omitempty"`
@@ -61,6 +66,7 @@ type Status struct {
 	IdleFor    time.Duration `json:"idle_for"`
 	Databases  []string      `json:"databases"`
 	DerivedFor int           `json:"derived_keys"`
+	Locked     bool          `json:"locked,omitempty"`
 }
 
 // DefaultTimeout is how long the agent keeps keys with nothing happening. It is

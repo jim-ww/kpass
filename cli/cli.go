@@ -133,7 +133,7 @@ Environment:
   KPASS_BACKUPS           previous versions kept beside the database (10)
   KPASS_BACKUP_DIR        where to keep them instead
   KPASS_AGENT_SOCKET      the agent's socket, if not the default
-  KPASS_AGENT_TIMEOUT     how long the agent keeps keys when idle (15m)
+  KPASS_AGENT_TIMEOUT     idle time before the agent locks (15m)
   KPASS_BROWSER_SOCKET    the browser integration's socket, if not the default
   KPASS_BROWSER_APPROVE   command run to approve each browser request
   EDITOR                  what edit opens

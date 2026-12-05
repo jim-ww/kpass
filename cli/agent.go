@@ -96,9 +96,12 @@ func (r *runner) agentStatus(client *agent.Client) error {
 	w := r.io.Out
 	fmt.Fprintf(w, "pid: %d\nrunning: %s\nidle: %s\n", status.PID, status.Uptime, status.IdleFor)
 	if status.Timeout > 0 {
-		fmt.Fprintf(w, "forgets after: %s\n", status.Timeout)
+		fmt.Fprintf(w, "locks after: %s\n", status.Timeout)
 	} else {
-		fmt.Fprintln(w, "forgets after: never")
+		fmt.Fprintln(w, "locks after: never")
+	}
+	if status.Locked {
+		fmt.Fprintln(w, "locked: the login password unlocks it")
 	}
 	for _, path := range status.Databases {
 		fmt.Fprintf(w, "holding: %s\n", path)

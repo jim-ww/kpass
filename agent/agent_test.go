@@ -10,11 +10,14 @@ import (
 
 // start runs an agent for the duration of a test and returns a connected
 // client.
-func start(t *testing.T, timeout time.Duration) (*Server, *Client) {
+func start(t *testing.T, timeout time.Duration, setup ...func(*Server)) (*Server, *Client) {
 	t.Helper()
 
 	socket := filepath.Join(t.TempDir(), "agent.sock")
 	server := &Server{Socket: socket, Timeout: timeout}
+	for _, f := range setup {
+		f(server)
+	}
 
 	ctx, cancel := context.WithCancel(t.Context())
 	errc := make(chan error, 1)
@@ -159,6 +162,59 @@ func TestExpiry(t *testing.T) {
 
 	if _, ok := client.Composite("/a.kdbx"); ok {
 		t.Fatal("the agent still holds a key long after its timeout")
+	}
+}
+
+// TestQuickUnlock checks that an idle agent with a password check keeps its
+// keys locked, and gives them back only for the login password.
+func TestQuickUnlock(t *testing.T) {
+	const timeout = 100 * time.Millisecond
+	server, client := start(t, timeout, func(s *Server) {
+		s.CheckPassword = func(p []byte) error {
+			if string(p) != "login" {
+				return errors.New("wrong")
+			}
+			return nil
+		}
+	})
+
+	client.PutComposite("/a.kdbx", []byte("a"))
+	time.Sleep(timeout + 2*time.Second)
+
+	if held, locked := client.Held("/a.kdbx"); held || !locked {
+		t.Fatalf("Held() = %v, %v after the timeout, want false, true", held, locked)
+	}
+	if _, ok := server.Composite("/a.kdbx"); ok {
+		t.Fatal("the agent hands out a locked key in process")
+	}
+	if err := client.QuickUnlock([]byte("nope")); err == nil {
+		t.Fatal("QuickUnlock() accepted a wrong password")
+	}
+	if err := client.QuickUnlock([]byte("login")); err != nil {
+		t.Fatalf("QuickUnlock() = %v", err)
+	}
+	if got, ok := client.Composite("/a.kdbx"); !ok || string(got) != "a" {
+		t.Fatalf("Composite() = %q, %v after a quick unlock", got, ok)
+	}
+}
+
+// TestFullUnlockWhileLocked checks that full credentials given to a locked
+// agent replace what it held rather than unlock it.
+func TestFullUnlockWhileLocked(t *testing.T) {
+	const timeout = 100 * time.Millisecond
+	_, client := start(t, timeout, func(s *Server) {
+		s.CheckPassword = func([]byte) error { return nil }
+	})
+
+	client.PutComposite("/a.kdbx", []byte("a"))
+	time.Sleep(timeout + 2*time.Second)
+	client.PutComposite("/b.kdbx", []byte("b"))
+
+	if held, locked := client.Held("/a.kdbx"); held || locked {
+		t.Fatalf("Held(a) = %v, %v, want the key gone", held, locked)
+	}
+	if _, ok := client.Composite("/b.kdbx"); !ok {
+		t.Fatal("the new key is not usable")
 	}
 }
 

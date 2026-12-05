@@ -37,9 +37,12 @@ func (r *runner) credentials(path string, client *agent.Client) (kdbx.Credential
 		creds.KeyFile = abs
 	}
 
-	held := false
+	held, locked := false, false
 	if client != nil {
-		_, held = client.Composite(path)
+		held, locked = client.Held(path)
+	}
+	if locked {
+		held = r.quickUnlock(client)
 	}
 	if !held && !r.envBool("NO_PASSWORD") {
 		pass, err := r.prompter().passphrase(fmt.Sprintf("Passphrase for %s: ", path))
@@ -49,6 +52,29 @@ func (r *runner) credentials(path string, client *agent.Client) (kdbx.Credential
 		creds.Password = pass
 	}
 	return creds, nil
+}
+
+// quickUnlock asks for the login password to unlock a locked agent. Only a
+// terminal is asked, since a script's input is the database passphrase. An
+// empty answer, or three wrong ones, falls back to the passphrase.
+func (r *runner) quickUnlock(client *agent.Client) bool {
+	p := r.prompter()
+	if !p.tty {
+		return false
+	}
+	for range 3 {
+		pass, err := p.passphrase("Login password (empty for the database passphrase): ")
+		if err != nil || len(pass) == 0 {
+			return false
+		}
+		err = client.QuickUnlock(pass)
+		clear(pass)
+		if err == nil {
+			return true
+		}
+		fmt.Fprintln(r.io.Err, err)
+	}
+	return false
 }
 
 // open unlocks the database, through the agent when one is running.

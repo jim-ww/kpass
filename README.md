@@ -61,6 +61,8 @@ empty file to cancel.
 ## Agent
 
 `kpass agent` keeps the database unlocked so the passphrase is typed once.
+After `KPASS_AGENT_TIMEOUT` idle it locks, and your login password unlocks it
+again (checked with PAM's `unix_chkpwd`; without it the keys are forgotten).
 `kpass lock` forgets the keys.
 
 ## Browser
