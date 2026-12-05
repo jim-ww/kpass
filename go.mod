@@ -1,6 +1,6 @@
 module github.com/jim/kpass
 
-go 1.26.7
+go 1.27
 
 require (
 	github.com/tobischo/argon2 v0.2.0
