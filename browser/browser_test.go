@@ -16,9 +16,10 @@ import (
 
 // testVault is a database the tests can lock and unlock at will.
 type testVault struct {
-	db     *kdbx.DB
-	locked bool
-	saves  int
+	db         *kdbx.DB
+	locked     bool
+	unlockable bool
+	saves      int
 }
 
 func (v *testVault) Database() (*kdbx.DB, error) {
@@ -31,6 +32,15 @@ func (v *testVault) Database() (*kdbx.DB, error) {
 func (v *testVault) Save(db *kdbx.DB) error {
 	v.saves++
 	return db.Save()
+}
+
+// Unlock stands in for the user unlocking when the extension asks.
+func (v *testVault) Unlock() error {
+	if !v.unlockable {
+		return ErrLocked
+	}
+	v.locked = false
+	return nil
 }
 
 func (v *testVault) Lock() error {
@@ -78,11 +88,11 @@ func newVault(t *testing.T) *testVault {
 
 // serve runs a browser server on a socket and returns a connected client that
 // speaks the extension's side of the protocol.
-func serve(t *testing.T, vault *testVault, approver Approver) (*Server, *testClient) {
+func serve(t *testing.T, vault *testVault, approve func(string) bool) (*Server, *testClient) {
 	t.Helper()
 
 	socket := filepath.Join(t.TempDir(), "browser.sock")
-	server := &Server{Socket: socket, Vault: vault, Approver: approver}
+	server := &Server{Socket: socket, Vault: vault, Approve: approve}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
@@ -119,6 +129,8 @@ type testClient struct {
 	keys      *keyPair
 	serverKey *[keySize]byte
 	clientID  string
+	// triggerUnlock asks the server to unlock a locked database.
+	triggerUnlock bool
 }
 
 func (c *testClient) handshake() {
@@ -174,12 +186,16 @@ func (c *testClient) send(req request) (response, int) {
 	}
 	sealed := c.keys.seal(c.serverKey, &nonce, plain)
 
-	reply := c.exchange(envelope{
+	msg := envelope{
 		Action:   req.Action,
 		Message:  encodeBytes(sealed),
 		Nonce:    encodeBytes(nonce[:]),
 		ClientID: c.clientID,
-	})
+	}
+	if c.triggerUnlock {
+		msg.TriggerUnlock = "true"
+	}
+	reply := c.exchange(msg)
 
 	if reply.ErrorCode != "" {
 		code, err := strconv.Atoi(reply.ErrorCode)
@@ -562,7 +578,6 @@ func TestSetLoginRefusesUnusableRequests(t *testing.T) {
 		{"no url", request{Action: ActionSetLogin, Password: "x", Keys: keys}, ErrorNoURLProvided},
 		{"no password", request{Action: ActionSetLogin, URL: "https://x.test/", Keys: keys}, ErrorEmptyPassword},
 		{"unknown uuid", request{Action: ActionSetLogin, URL: "https://x.test/", Password: "x", UUID: "00", Keys: keys}, ErrorNoValidUUIDProvided},
-		{"no association", request{Action: ActionSetLogin, URL: "https://x.test/", Password: "x"}, ErrorAssociationFailed},
 	}
 
 	for _, tt := range tests {
@@ -686,16 +701,11 @@ func TestUnknownAction(t *testing.T) {
 	}
 }
 
-// denyAll refuses everything, standing in for a confirmation prompt the user
-// answers with no.
-type denyAll struct{}
+func denyAll(string) bool { return false }
 
-func (denyAll) Associate(string) bool      { return false }
-func (denyAll) Access(string, string) bool { return false }
-
-func TestApproverCanRefuse(t *testing.T) {
+func TestApproveCanRefuse(t *testing.T) {
 	vault := newVault(t)
-	_, client := serve(t, vault, denyAll{})
+	_, client := serve(t, vault, denyAll)
 
 	if _, code := client.send(request{
 		Action: ActionAssociate,
@@ -706,20 +716,37 @@ func TestApproverCanRefuse(t *testing.T) {
 	}
 }
 
-func TestApproverCanRefuseAccess(t *testing.T) {
+// TestSetLoginNeedsAssociation checks that knowing an association's name is
+// not enough to save a login.
+func TestSetLoginNeedsAssociation(t *testing.T) {
 	vault := newVault(t)
-	_, client := serve(t, vault, nil)
-	id, idKey := client.associate()
+	_, first := serve(t, vault, nil)
+	id, _ := first.associate()
 
-	// A second server against the same database, now with an approver that
-	// refuses, so the association already exists when access is asked for.
-	_, denying := serve(t, vault, denyAll{})
-	if _, code := denying.send(request{
-		Action: ActionGetLogins,
-		URL:    "https://example.com/",
-		Keys:   []associatedKey{{ID: id, Key: idKey}},
-	}); code != ErrorActionCancelledOrDenie {
-		t.Errorf("get-logins returned %d, want %d", code, ErrorActionCancelledOrDenie)
+	_, stranger := serve(t, vault, nil)
+	if _, code := stranger.send(request{
+		Action: ActionSetLogin, ID: id, URL: "https://new.test/", Login: "x", Password: "y",
+	}); code != ErrorAssociationFailed {
+		t.Errorf("set-login without an association returned %d, want %d", code, ErrorAssociationFailed)
+	}
+}
+
+// TestTriggerUnlock checks that a request asking for it unlocks the database,
+// and one that does not leaves it locked.
+func TestTriggerUnlock(t *testing.T) {
+	vault := newVault(t)
+	vault.locked, vault.unlockable = true, true
+	_, client := serve(t, vault, nil)
+
+	if _, code := client.send(request{Action: ActionGetDatabaseHash}); code != ErrorDatabaseNotOpened {
+		t.Fatalf("get-databasehash on a locked database returned %d", code)
+	}
+	client.triggerUnlock = true
+	if _, code := client.send(request{Action: ActionGetDatabaseHash}); code != 0 {
+		t.Fatalf("get-databasehash with triggerUnlock returned %d", code)
+	}
+	if vault.locked {
+		t.Error("the database is still locked")
 	}
 }
 

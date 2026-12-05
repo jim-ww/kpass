@@ -55,6 +55,11 @@ func (sess *session) dispatch(req request) (response, int) {
 // shows as "database not opened".
 func (sess *session) database() (*kdbx.DB, int) {
 	db, err := sess.server.Vault.Database()
+	if errors.Is(err, ErrLocked) && sess.unlock {
+		if err = sess.server.Vault.Unlock(); err == nil {
+			db, err = sess.server.Vault.Database()
+		}
+	}
 	if err != nil {
 		if !errors.Is(err, ErrLocked) {
 			sess.server.log().Error("browser request could not read the database", "err", err)
@@ -95,7 +100,7 @@ func (sess *session) associate(req request) (response, int) {
 	}
 
 	id := associationName(db, sess.clientID)
-	if !sess.server.approver().Associate(id) {
+	if sess.server.Approve != nil && !sess.server.Approve(id) {
 		return response{}, ErrorActionCancelledOrDenie
 	}
 
@@ -181,9 +186,6 @@ func (sess *session) getLogins(req request) (response, int) {
 		return response{}, ErrorAssociationFailed
 	}
 	sess.associated = true
-	if !sess.server.approver().Access(id, req.URL) {
-		return response{}, ErrorActionCancelledOrDenie
-	}
 
 	matches := MatchingEntries(db, req.URL)
 	if len(matches) == 0 {
@@ -248,15 +250,11 @@ func (sess *session) setLogin(req request) (response, int) {
 	if code != 0 {
 		return response{}, code
 	}
-	id, ok := associatedID(db, req.Keys)
-	if !ok {
-		if _, single := customData(db, associationPrefix+req.ID); !single || req.ID == "" {
-			return response{}, ErrorAssociationFailed
-		}
-		id = req.ID
+	if _, ok := associatedID(db, req.Keys); ok {
+		sess.associated = true
 	}
-	if !sess.server.approver().Access(id, req.URL) {
-		return response{}, ErrorActionCancelledOrDenie
+	if !sess.associated {
+		return response{}, ErrorAssociationFailed
 	}
 
 	if req.UUID != "" {

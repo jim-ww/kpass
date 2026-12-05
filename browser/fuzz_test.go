@@ -43,3 +43,4 @@ type lockedVault struct{}
 func (lockedVault) Database() (*kdbx.DB, error) { return nil, ErrLocked }
 func (lockedVault) Save(*kdbx.DB) error         { return ErrLocked }
 func (lockedVault) Lock() error                 { return nil }
+func (lockedVault) Unlock() error               { return ErrLocked }

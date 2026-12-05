@@ -44,26 +44,10 @@ type Vault interface {
 	Save(*kdbx.DB) error
 	// Lock forgets the keys, for the extension's lock button.
 	Lock() error
+	// Unlock asks the user to unlock the database, when the extension asks
+	// for that; it returns ErrLocked when it cannot ask.
+	Unlock() error
 }
-
-// Approver decides whether a request from the browser is allowed. It exists so
-// that a confirmation prompt can be plugged in; without one every request from
-// the socket is served, which is the same trust the socket's own permissions
-// already imply.
-type Approver interface {
-	// Associate is asked before a new browser profile is given access.
-	Associate(id string) bool
-	// Access is asked before credentials are handed over.
-	Access(id, url string) bool
-}
-
-// AllowAll approves everything, which is the behaviour when no approver is
-// configured: the socket is owner-only, and anything that can reach it can
-// already reach the agent that holds the keys.
-type AllowAll struct{}
-
-func (AllowAll) Associate(string) bool      { return true }
-func (AllowAll) Access(string, string) bool { return true }
 
 // Server answers the browser extension.
 type Server struct {
@@ -71,8 +55,9 @@ type Server struct {
 	Socket string
 	// Vault is the database access. Required.
 	Vault Vault
-	// Approver decides what is allowed. Nil approves everything.
-	Approver Approver
+	// Approve is asked before a new browser profile is given access. Nil
+	// approves every one: the socket is owner-only.
+	Approve func(id string) bool
 	// Logger receives what the server does. Nil discards it.
 	Logger *slog.Logger
 	// Notify, when set, is told each time credentials are handed over.
@@ -197,7 +182,10 @@ type session struct {
 	// associated is set once the browser has proven it was associated, which
 	// every action that reads or changes the database requires.
 	associated bool
-	mu        sync.Mutex
+	// unlock is set while answering a message that asks for the database to
+	// be unlocked if it is not.
+	unlock bool
+	mu     sync.Mutex
 }
 
 func (s *Server) serve(conn net.Conn) {
@@ -228,6 +216,7 @@ func (s *Server) serve(conn net.Conn) {
 func (sess *session) handle(msg envelope) envelope {
 	sess.mu.Lock()
 	defer sess.mu.Unlock()
+	sess.unlock = msg.TriggerUnlock == "true"
 
 	if msg.Action == ActionChangePublicKeys {
 		return sess.changePublicKeys(msg)
@@ -382,13 +371,6 @@ func (s *Server) log() *slog.Logger {
 		return slog.New(slog.DiscardHandler)
 	}
 	return s.Logger
-}
-
-func (s *Server) approver() Approver {
-	if s.Approver == nil {
-		return AllowAll{}
-	}
-	return s.Approver
 }
 
 func isDir(path string) bool {

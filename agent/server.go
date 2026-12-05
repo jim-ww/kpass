@@ -28,9 +28,8 @@ type Server struct {
 	Timeout time.Duration
 	// Logger receives what the agent does. Nil discards it.
 	Logger *slog.Logger
-	// CheckPassword checks the user's login password for a quick unlock. Nil
-	// uses unix_chkpwd when there is one; without either, being idle wipes
-	// the keys instead of locking them.
+	// CheckPassword checks the user's login password, for a quick unlock.
+	// Without it, locking wipes the keys instead.
 	CheckPassword func(password []byte) error
 	// ScreenLock locks the agent when the screen locks or the machine sleeps.
 	ScreenLock bool
@@ -104,9 +103,6 @@ func (s *Server) Run(ctx context.Context) error {
 	s.started = time.Now()
 	s.lastUsed = time.Now()
 	s.stop = cancel
-	if s.CheckPassword == nil {
-		s.CheckPassword = chkpwd()
-	}
 	s.mu.Unlock()
 
 	s.log().Info("agent started", "socket", socket, "timeout", s.timeout())
@@ -313,6 +309,28 @@ func (s *Server) wipeAll() {
 	s.locked = false
 }
 
+// CheckLogin checks the user's login password, as a quick unlock does.
+func (s *Server) CheckLogin(password []byte) error {
+	defer clear(password)
+	s.quick.Lock()
+	defer s.quick.Unlock()
+	return s.checkLogin(password)
+}
+
+// checkLogin is slow after a wrong password, and the caller holds s.quick so
+// that guesses cannot be made in parallel.
+func (s *Server) checkLogin(password []byte) error {
+	if s.CheckPassword == nil {
+		return errors.New("the login password cannot be checked on this system")
+	}
+	if err := s.CheckPassword(password); err != nil {
+		s.log().Warn("login password refused", "err", err)
+		time.Sleep(2 * time.Second)
+		return errors.New("wrong login password")
+	}
+	return nil
+}
+
 // quickUnlock lets the keys be used again after the user's login password has
 // been checked.
 func (s *Server) quickUnlock(password []byte) Response {
@@ -326,10 +344,8 @@ func (s *Server) quickUnlock(password []byte) Response {
 	if !locked {
 		return Response{}
 	}
-	if err := s.CheckPassword(password); err != nil {
-		s.log().Warn("quick unlock refused", "err", err)
-		time.Sleep(2 * time.Second)
-		return Response{Error: "wrong login password"}
+	if err := s.checkLogin(password); err != nil {
+		return Response{Error: err.Error()}
 	}
 
 	s.mu.Lock()

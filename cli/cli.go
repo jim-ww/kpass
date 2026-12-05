@@ -160,7 +160,8 @@ Environment:
   KPASS_AGENT_TIMEOUT     idle time before the agent locks (15m)
   KPASS_NOTIFY            set to have the agent notify each use of the keys
   KPASS_BROWSER_SOCKET    the browser integration's socket, if not the default
-  KPASS_BROWSER_APPROVE   command run to approve each browser request
+  KPASS_ASKPASS           program the agent asks with, like SSH_ASKPASS: to unlock
+                          for the browser and before letting a new browser in
   EDITOR                  what edit opens
 `)
 }

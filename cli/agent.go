@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -57,7 +58,13 @@ var agentCmd = &command{
 			level = slog.LevelError
 		}
 		logger := slog.New(slog.NewTextHandler(r.io.Err, &slog.HandlerOptions{Level: level}))
-		server := &agent.Server{Socket: r.env("AGENT_SOCKET"), Timeout: timeout, Logger: logger, ScreenLock: true}
+		server := &agent.Server{
+			Socket:        r.env("AGENT_SOCKET"),
+			Timeout:       timeout,
+			Logger:        logger,
+			ScreenLock:    true,
+			CheckPassword: agent.LoginPasswordCheck(),
+		}
 		if r.envBool("NOTIFY") {
 			server.Notify = notifier(logger)
 		}
@@ -291,22 +298,24 @@ func (r *runner) browserServer(server *agent.Server, logger *slog.Logger) (*brow
 	}
 
 	vault := &agentVault{
-		path:    path,
-		keyFile: keyFile,
-		server:  server,
-		save:    []kdbx.SaveOption{kdbx.WithBackupCount(backups), kdbx.WithBackupDir(r.env("BACKUP_DIR"))},
+		path:       path,
+		keyFile:    keyFile,
+		noPassword: r.envBool("NO_PASSWORD"),
+		askpass:    r.env("ASKPASS"),
+		server:     server,
+		logger:     logger,
+		save:       []kdbx.SaveOption{kdbx.WithBackupCount(backups), kdbx.WithBackupDir(r.env("BACKUP_DIR"))},
 	}
-	var approver browser.Approver
-	if command := r.env("BROWSER_APPROVE"); command != "" {
-		approver = commandApprover{command: command, logger: logger}
+	bridge := &browser.Server{
+		Socket: r.env("BROWSER_SOCKET"),
+		Vault:  vault,
+		Logger: logger,
+		Notify: server.Notify,
 	}
-	return &browser.Server{
-		Socket:   r.env("BROWSER_SOCKET"),
-		Vault:    vault,
-		Approver: approver,
-		Logger:   logger,
-		Notify:   server.Notify,
-	}, nil
+	if vault.askpass != "" {
+		bridge.Approve = vault.approve
+	}
+	return bridge, nil
 }
 
 // notifier shows desktop notifications through notify-send.
@@ -324,11 +333,22 @@ func notifier(logger *slog.Logger) func(string) {
 // agentVault gives the browser integration the database, through the keys the
 // agent holds. It opens the file afresh for each request, so changes made
 // elsewhere are seen at once; that costs a decrypt, not a key derivation.
+//
+// With KPASS_ASKPASS set, it asks the user through that program: to unlock
+// when the extension asks, and before a new browser is given access.
 type agentVault struct {
-	path    string
-	keyFile string
-	server  *agent.Server
-	save    []kdbx.SaveOption
+	path       string
+	keyFile    string
+	noPassword bool
+	askpass    string
+	server     *agent.Server
+	logger     *slog.Logger
+	save       []kdbx.SaveOption
+
+	// asking keeps prompts one at a time; declined holds off asking again
+	// for a while after the user dismissed one, as the extension retries.
+	asking   sync.Mutex
+	declined time.Time
 }
 
 func (v *agentVault) Database() (*kdbx.DB, error) {
@@ -345,25 +365,82 @@ func (v *agentVault) Lock() error {
 	return nil
 }
 
-// commandApprover runs KPASS_BROWSER_APPROVE for each request, with the
-// details in its environment; exiting zero approves.
-type commandApprover struct {
-	command string
-	logger  *slog.Logger
+func (v *agentVault) Unlock() error {
+	if v.askpass == "" {
+		return browser.ErrLocked
+	}
+	v.asking.Lock()
+	defer v.asking.Unlock()
+	if held, locked := v.server.Held(v.path); held {
+		return nil
+	} else if locked {
+		return v.ask("kpass: login password to unlock", func(pass []byte) error {
+			return v.server.QuickUnlock(pass)
+		})
+	}
+	if v.noPassword {
+		_, err := kdbx.Open(v.path, kdbx.Credentials{KeyFile: v.keyFile}, kdbx.WithKeyStore(v.server))
+		return err
+	}
+	return v.ask("kpass: passphrase for "+filepath.Base(v.path), func(pass []byte) error {
+		_, err := kdbx.Open(v.path, kdbx.Credentials{Password: pass, KeyFile: v.keyFile}, kdbx.WithKeyStore(v.server))
+		return err
+	})
 }
 
-func (a commandApprover) Associate(id string) bool   { return a.ask("associate", id, "") }
-func (a commandApprover) Access(id, url string) bool { return a.ask("access", id, url) }
-
-func (a commandApprover) ask(kind, id, url string) bool {
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-	defer cancel()
-	c := exec.CommandContext(ctx, "sh", "-c", a.command)
-	c.Env = append(os.Environ(), "KPASS_REQUEST="+kind, "KPASS_BROWSER="+id, "KPASS_URL="+url)
-	c.Stdout, c.Stderr = os.Stderr, os.Stderr
-	if err := c.Run(); err != nil {
-		a.logger.Info("browser request denied", "request", kind, "browser", id, "url", url, "err", err)
+// approve lets a new browser in once the user has typed their login password,
+// or the database's passphrase where the login password cannot be checked.
+func (v *agentVault) approve(id string) bool {
+	v.asking.Lock()
+	defer v.asking.Unlock()
+	check := func(pass []byte) error { return v.server.CheckLogin(pass) }
+	prompt := "kpass: a browser asks for access; login password to allow"
+	if v.server.CheckPassword == nil {
+		prompt = "kpass: a browser asks for access; passphrase for " + filepath.Base(v.path) + " to allow"
+		check = func(pass []byte) error {
+			_, err := kdbx.Open(v.path, kdbx.Credentials{Password: pass, KeyFile: v.keyFile})
+			return err
+		}
+	}
+	if err := v.ask(prompt, check); err != nil {
+		v.logger.Info("browser not allowed", "browser", id, "err", err)
 		return false
 	}
 	return true
+}
+
+// ask prompts through KPASS_ASKPASS until check accepts the answer, three
+// times at most. Dismissing the prompt gives up.
+func (v *agentVault) ask(prompt string, check func([]byte) error) error {
+	if time.Since(v.declined) < 30*time.Second {
+		return browser.ErrLocked
+	}
+	for range 3 {
+		pass, err := askpass(v.askpass, prompt)
+		if err != nil || len(pass) == 0 {
+			v.declined = time.Now()
+			return browser.ErrLocked
+		}
+		err = check(pass)
+		clear(pass)
+		if err == nil {
+			return nil
+		}
+		v.logger.Info("askpass answer refused", "err", err)
+	}
+	v.declined = time.Now()
+	return browser.ErrLocked
+}
+
+// askpass runs a program in the manner of SSH_ASKPASS: the prompt is its last
+// argument, and the answer is what it prints.
+func askpass(command, prompt string) ([]byte, error) {
+	argv := strings.Fields(command)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, argv[0], append(argv[1:], prompt)...).Output()
+	if err != nil {
+		return nil, err
+	}
+	return bytes.TrimRight(out, "\r\n"), nil
 }

@@ -125,6 +125,13 @@
 
             notify = lib.mkEnableOption "a desktop notification each time the agent's keys are used";
 
+            askpass = lib.mkOption {
+              type = lib.types.nullOr lib.types.str;
+              default = null;
+              example = "\${pkgs.bemenu}/bin/bemenu -x indicator -p";
+              description = "Prompt program for the agent (KPASS_ASKPASS): asks before a new browser connects, and unlocks for the browser.";
+            };
+
             browsers = lib.mkOption {
               type = lib.types.listOf (lib.types.enum (builtins.attrNames browsers));
               default = [ ];
@@ -162,7 +169,8 @@
                 Environment =
                   lib.optional (cfg.database != null) "KPASS_DATABASE=${cfg.database}"
                   ++ lib.optional (cfg.timeout != null) "KPASS_AGENT_TIMEOUT=${cfg.timeout}"
-                  ++ lib.optional cfg.notify "KPASS_NOTIFY=1";
+                  ++ lib.optional cfg.notify "KPASS_NOTIFY=1"
+                  ++ lib.optional (cfg.askpass != null) "KPASS_ASKPASS=${cfg.askpass}";
                 Restart = "on-failure";
               };
               Install.WantedBy = [ "default.target" ];

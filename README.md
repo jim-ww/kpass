@@ -57,7 +57,7 @@ empty file to cancel.
 | `KPASS_BACKUPS`, `KPASS_BACKUP_DIR` | backups kept (10), and where |
 | `KPASS_AGENT_TIMEOUT` | agent idle timeout (15m) |
 | `KPASS_AGENT_SOCKET`, `KPASS_BROWSER_SOCKET` | socket paths |
-| `KPASS_BROWSER_APPROVE` | command approving browser requests |
+| `KPASS_ASKPASS` | prompt program for the agent, like `SSH_ASKPASS` |
 | `KPASS_NOTIFY` | notify each use of the agent's keys |
 
 ## Agent
@@ -82,6 +82,11 @@ kpass agent -b
 
 Then press Connect in keepassxc-browser. Uses KeePassXC's socket, so the two
 can't run together. Linux and macOS.
+
+With `KPASS_ASKPASS` set to a prompt program that takes the prompt as its last
+argument and prints the answer, such as `bemenu -x indicator -p` or
+`fuzzel --dmenu --password --prompt`, the agent asks for your login password
+before a new browser connects, and unlocks when the extension asks it to.
 
 ## Home Manager
 
