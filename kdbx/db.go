@@ -207,6 +207,19 @@ func (db *DB) SetCustomData(key, value string) {
 	list.children = append(list.children, item)
 }
 
+// RemoveCustomData removes one of the database's own key/value settings.
+func (db *DB) RemoveCustomData(key string) {
+	list := db.meta().child("CustomData")
+	if list == nil {
+		return
+	}
+	for _, item := range list.all("Item") {
+		if item.get("Key") == key {
+			list.remove(item)
+		}
+	}
+}
+
 // timeText writes a time the way this database stores them.
 func (db *DB) timeText(t time.Time) string { return formatTime(t, db.header.isKDBX4()) }
 

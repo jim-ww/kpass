@@ -59,6 +59,9 @@ func (g *Group) Path() string {
 	return join(g.parent.Path(), g.Name())
 }
 
+// Parent returns the group's parent, nil for the root.
+func (g *Group) Parent() *Group { return g.parent }
+
 // Groups iterates the group's direct children.
 func (g *Group) Groups() iter.Seq[*Group] {
 	return func(yield func(*Group) bool) {
