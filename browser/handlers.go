@@ -29,14 +29,20 @@ func (sess *session) dispatch(req request) (response, int) {
 		return sess.setLogin(req)
 	case ActionGeneratePassword:
 		return sess.generatePassword()
-	case ActionGetTOTP:
-		return sess.getTOTP(req)
-	case ActionLockDatabase:
-		return sess.lockDatabase()
-	case ActionGetDatabaseGroups:
-		return sess.databaseGroups()
-	case ActionCreateNewGroup:
-		return sess.createGroup(req)
+	case ActionGetTOTP, ActionLockDatabase, ActionGetDatabaseGroups, ActionCreateNewGroup:
+		if !sess.associated {
+			return response{}, ErrorAssociationFailed
+		}
+		switch req.Action {
+		case ActionGetTOTP:
+			return sess.getTOTP(req)
+		case ActionLockDatabase:
+			return sess.lockDatabase()
+		case ActionGetDatabaseGroups:
+			return sess.databaseGroups()
+		default:
+			return sess.createGroup(req)
+		}
 	case ActionRequestAutotype:
 		// kpass does not type into windows; the extension fills forms itself.
 		return response{}, ErrorActionCancelledOrDenie
@@ -103,6 +109,7 @@ func (sess *session) associate(req request) (response, int) {
 	if err != nil {
 		return response{}, ErrorUnknown
 	}
+	sess.associated = true
 	sess.server.log().Info("associated a browser", "id", id)
 	return response{ID: id, Hash: hash}, 0
 }
@@ -139,6 +146,7 @@ func (sess *session) testAssociate(req request) (response, int) {
 	if !ok || stored != req.Key {
 		return response{}, ErrorAssociationFailed
 	}
+	sess.associated = true
 
 	hash, err := databaseHash(db)
 	if err != nil {
@@ -172,6 +180,7 @@ func (sess *session) getLogins(req request) (response, int) {
 	if !ok {
 		return response{}, ErrorAssociationFailed
 	}
+	sess.associated = true
 	if !sess.server.approver().Access(id, req.URL) {
 		return response{}, ErrorActionCancelledOrDenie
 	}

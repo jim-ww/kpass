@@ -457,9 +457,26 @@ func TestLockedDatabase(t *testing.T) {
 	}
 }
 
+// TestUnassociatedIsRefused checks that a client which has not proven an
+// association can neither read nor change anything.
+func TestUnassociatedIsRefused(t *testing.T) {
+	vault := newVault(t)
+	_, client := serve(t, vault, nil)
+
+	for _, action := range []string{ActionGetTOTP, ActionLockDatabase, ActionGetDatabaseGroups, ActionCreateNewGroup} {
+		if _, code := client.send(request{Action: action, UUID: "00", GroupName: "x"}); code != ErrorAssociationFailed {
+			t.Errorf("%s without an association returned %d, want %d", action, code, ErrorAssociationFailed)
+		}
+	}
+	if vault.locked {
+		t.Error("an unassociated client locked the database")
+	}
+}
+
 func TestLockDatabaseAction(t *testing.T) {
 	vault := newVault(t)
 	_, client := serve(t, vault, nil)
+	client.associate()
 
 	if _, code := client.send(request{Action: ActionLockDatabase}); code != 0 {
 		t.Fatalf("lock-database failed with code %d", code)
@@ -577,6 +594,7 @@ func TestGeneratePassword(t *testing.T) {
 func TestGetTOTP(t *testing.T) {
 	vault := newVault(t)
 	_, client := serve(t, vault, nil)
+	client.associate()
 
 	entry, err := vault.db.Entry("Web/Example")
 	if err != nil {
@@ -625,6 +643,7 @@ func TestGetLoginsIncludesTOTP(t *testing.T) {
 func TestGetDatabaseGroups(t *testing.T) {
 	vault := newVault(t)
 	_, client := serve(t, vault, nil)
+	client.associate()
 
 	resp, code := client.send(request{Action: ActionGetDatabaseGroups})
 	if code != 0 {
@@ -645,6 +664,7 @@ func TestGetDatabaseGroups(t *testing.T) {
 func TestCreateNewGroup(t *testing.T) {
 	vault := newVault(t)
 	_, client := serve(t, vault, nil)
+	client.associate()
 
 	if _, code := client.send(request{Action: ActionCreateNewGroup, GroupName: "Browser/Saved"}); code != 0 {
 		t.Fatalf("create-new-group failed with code %d", code)

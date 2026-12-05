@@ -194,6 +194,9 @@ type session struct {
 	server    *Server
 	clientKey *[keySize]byte
 	clientID  string
+	// associated is set once the browser has proven it was associated, which
+	// every action that reads or changes the database requires.
+	associated bool
 	mu        sync.Mutex
 }
 
