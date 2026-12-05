@@ -197,6 +197,8 @@ type session struct {
 
 func (s *Server) serve(conn net.Conn) {
 	defer conn.Close()
+	s.log().Info("browser proxy connected")
+	defer s.log().Info("browser proxy disconnected")
 
 	sess := &session{server: s}
 	decoder := json.NewDecoder(bufio.NewReader(conn))
@@ -282,7 +284,7 @@ func (sess *session) changePublicKeys(msg envelope) envelope {
 	}
 	reply := incrementNonce(nonce)
 
-	sess.server.log().Info("browser connected", "client", msg.ClientID)
+	sess.server.log().Info("browser key exchange", "client", msg.ClientID)
 
 	return envelope{
 		Action:    ActionChangePublicKeys,
