@@ -440,7 +440,7 @@ func (s *Server) PutComposite(path string, composite []byte) {
 		}
 		s.locked = false
 	}
-	if _, ok := s.keys[path]; !ok {
+	if held, ok := s.keys[path]; !ok || len(held.composite) == 0 {
 		s.log().Info("holding keys", "database", path)
 	}
 	s.entryFor(path).composite = slices.Clone(composite)
