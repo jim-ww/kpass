@@ -16,6 +16,9 @@ func (db *DB) SetName(name string) {
 	db.meta().set("DatabaseNameChanged", db.timeText(now()))
 }
 
+// DefaultUsername is the username new entries start with.
+func (db *DB) DefaultUsername() string { return db.meta().get("DefaultUserName") }
+
 // Description returns the database's description.
 func (db *DB) Description() string { return db.meta().get("DatabaseDescription") }
 

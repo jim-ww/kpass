@@ -132,6 +132,10 @@ func (g *Group) Rename(name string) error {
 	return nil
 }
 
+// Created and Modified are the group's creation and last change times.
+func (g *Group) Created() time.Time  { return g.time("CreationTime") }
+func (g *Group) Modified() time.Time { return g.time("LastModificationTime") }
+
 func (g *Group) setTime(name string, t time.Time) {
 	g.n.ensure("Times").set(name, g.db.timeText(t))
 }
