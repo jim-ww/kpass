@@ -96,6 +96,13 @@ func SocketPath() (string, error) {
 	default:
 		dir := os.Getenv("XDG_RUNTIME_DIR")
 		if dir == "" {
+			// A browser started outside the login session may lack the
+			// variable while the agent has it; both should find the same place.
+			if run := fmt.Sprintf("/run/user/%d", os.Getuid()); isDir(run) {
+				dir = run
+			}
+		}
+		if dir == "" {
 			cache, err := os.UserCacheDir()
 			if err != nil {
 				return "", fmt.Errorf("locating a directory for the browser socket: %w", err)
@@ -275,7 +282,7 @@ func (sess *session) changePublicKeys(msg envelope) envelope {
 	}
 	reply := incrementNonce(nonce)
 
-	sess.server.log().Debug("browser connected", "client", msg.ClientID)
+	sess.server.log().Info("browser connected", "client", msg.ClientID)
 
 	return envelope{
 		Action:    ActionChangePublicKeys,
@@ -375,4 +382,9 @@ func (s *Server) approver() Approver {
 		return AllowAll{}
 	}
 	return s.Approver
+}
+
+func isDir(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
 }
