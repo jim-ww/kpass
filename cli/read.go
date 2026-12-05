@@ -127,10 +127,11 @@ var showCmd = &command{
 
 var findCmd = &command{
 	name:    "find",
-	args:    "<text>...",
+	args:    "[-f field] <text>...",
 	summary: "List entries containing some text anywhere but in passwords",
 	run: func(r *runner, args []string) error {
 		fs := r.flags()
+		only := fs.String("f", "", "look only in this field, such as username or url")
 		args, err := r.parse(fs, args, 1, -1)
 		if err != nil {
 			return err
@@ -143,7 +144,7 @@ var findCmd = &command{
 		}
 		found := false
 		for e := range db.Entries() {
-			if !e.InRecycleBin() && matches(e, query) {
+			if !e.InRecycleBin() && matches(e, query, *only) {
 				fmt.Fprintln(r.io.Out, e.Path())
 				found = true
 			}
@@ -156,13 +157,17 @@ var findCmd = &command{
 }
 
 // matches looks everywhere but in passwords and other protected fields, so
-// that a search can never be used to confirm a guessed secret.
-func matches(e *kdbx.Entry, query string) bool {
+// that a search can never be used to confirm a guessed secret. Given a field,
+// it looks only there.
+func matches(e *kdbx.Entry, query, only string) bool {
 	contains := func(s string) bool { return strings.Contains(strings.ToLower(s), query) }
-	if contains(e.Path()) || contains(strings.Join(e.Tags(), " ")) {
+	if only == "" && (contains(e.Path()) || contains(strings.Join(e.Tags(), " "))) {
 		return true
 	}
 	for field := range e.Fields() {
+		if only != "" && !strings.EqualFold(field.Key, only) {
+			continue
+		}
 		if field.Key != kdbx.FieldPassword && !field.Protected && contains(field.Value) {
 			return true
 		}

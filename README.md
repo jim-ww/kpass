@@ -15,7 +15,8 @@ kpass                             # list
 kpass Work/Example                # show
 kpass show -c Work/Example        # copy password, cleared after 45s
 kpass show -c Work/Example otp    # copy one-time code
-kpass find example
+kpass find example                # search all but passwords
+kpass find -f username alice      # search one field
 ```
 
 `kpass help` lists commands; `kpass <command> -h` shows options, which go before

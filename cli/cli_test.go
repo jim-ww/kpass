@@ -136,6 +136,15 @@ func TestFind(t *testing.T) {
 	if _, _, err := kpass(t, fixture, fixturePass+"\n", "find", "Trash-me"); err == nil {
 		t.Error("find looked in the recycle bin")
 	}
+	if got := read(t, "find", "-f", "username", "alice"); got != "Work/Example\n" {
+		t.Errorf("find -f username = %q", got)
+	}
+	if _, _, err := kpass(t, fixture, fixturePass+"\n", "find", "-f", "notes", "alice"); err == nil {
+		t.Error("find -f notes matched the username")
+	}
+	if _, _, err := kpass(t, fixture, fixturePass+"\n", "find", "-f", "password", "s3cret"); err == nil {
+		t.Error("find -f password matched a password")
+	}
 }
 
 func TestUsage(t *testing.T) {
