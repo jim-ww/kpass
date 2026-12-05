@@ -55,7 +55,7 @@ var agentCmd = &command{
 			level = slog.LevelError
 		}
 		logger := slog.New(slog.NewTextHandler(r.io.Err, &slog.HandlerOptions{Level: level}))
-		server := &agent.Server{Socket: r.env("AGENT_SOCKET"), Timeout: timeout, Logger: logger}
+		server := &agent.Server{Socket: r.env("AGENT_SOCKET"), Timeout: timeout, Logger: logger, ScreenLock: true}
 		if r.envBool("NOTIFY") {
 			server.Notify = notifier(logger)
 		}

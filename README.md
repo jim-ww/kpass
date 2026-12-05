@@ -62,7 +62,8 @@ empty file to cancel.
 ## Agent
 
 `kpass agent` keeps the database unlocked so the passphrase is typed once.
-After `KPASS_AGENT_TIMEOUT` idle it locks, and your login password unlocks it
+After `KPASS_AGENT_TIMEOUT` idle, when the screen locks or before suspend
+(seen through `dbus-monitor`, if there is one) it locks, and your login password unlocks it
 again (checked with PAM's `unix_chkpwd`; without it the keys are forgotten).
 `kpass lock` forgets the keys. With `KPASS_NOTIFY` set, each use of the keys
 shows a desktop notification naming the command, so unexpected access stands

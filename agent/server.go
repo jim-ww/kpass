@@ -31,6 +31,8 @@ type Server struct {
 	// uses unix_chkpwd when there is one; without either, being idle wipes
 	// the keys instead of locking them.
 	CheckPassword func(password []byte) error
+	// ScreenLock locks the agent when the screen locks or the machine sleeps.
+	ScreenLock bool
 	// Notify, when set, is told each time a client is handed keys.
 	Notify func(message string)
 
@@ -106,6 +108,9 @@ func (s *Server) Run(ctx context.Context) error {
 	s.log().Info("agent started", "socket", socket, "timeout", s.timeout())
 
 	go s.expire(ctx)
+	if s.ScreenLock {
+		s.watchScreen(ctx)
+	}
 	go func() {
 		<-ctx.Done()
 		listener.Close()
@@ -150,17 +155,7 @@ func (s *Server) expire(ctx context.Context) {
 			if held == 0 || idle < s.timeout() {
 				continue
 			}
-			if s.CheckPassword == nil {
-				s.forgetAll()
-				s.log().Info("agent locked after being idle", "idle", idle.Round(time.Second))
-				continue
-			}
-			s.mu.Lock()
-			if !s.locked {
-				s.locked = true
-				s.log().Info("agent locked after being idle; the login password unlocks it", "idle", idle.Round(time.Second))
-			}
-			s.mu.Unlock()
+			s.lockAway("idle for " + idle.Round(time.Second).String())
 		}
 	}
 }
@@ -310,6 +305,24 @@ func (s *Server) wipe(path string) {
 		delete(held.derived, k)
 	}
 	delete(s.keys, path)
+}
+
+// lockAway locks the agent because the user seems to have gone: the keys are
+// kept for a quick unlock when the login password can be checked, and wiped
+// otherwise.
+func (s *Server) lockAway(reason string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.keys) == 0 || s.locked {
+		return
+	}
+	if s.CheckPassword == nil {
+		s.wipeAll()
+		s.log().Info("agent locked", "reason", reason)
+		return
+	}
+	s.locked = true
+	s.log().Info("agent locked; the login password unlocks it", "reason", reason)
 }
 
 func (s *Server) forgetAll() {

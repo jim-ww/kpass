@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -195,6 +196,34 @@ func TestQuickUnlock(t *testing.T) {
 	}
 	if got, ok := client.Composite("/a.kdbx"); !ok || string(got) != "a" {
 		t.Fatalf("Composite() = %q, %v after a quick unlock", got, ok)
+	}
+}
+
+// TestScreenLock checks that a screen saver turning on, as dbus-monitor
+// reports it, locks the agent.
+func TestScreenLock(t *testing.T) {
+	bin := t.TempDir()
+	script := `#!/bin/sh
+[ "$1" = --session ] || exit 1
+sleep 0.5
+echo "signal time=1 sender=:1.5 -> destination=(null destination) serial=7 path=/org/freedesktop/ScreenSaver; interface=org.freedesktop.ScreenSaver; member=ActiveChanged"
+echo "   boolean true"
+sleep 5
+`
+	if err := os.WriteFile(filepath.Join(bin, "dbus-monitor"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	_, client := start(t, -1, func(s *Server) {
+		s.ScreenLock = true
+		s.CheckPassword = func([]byte) error { return nil }
+	})
+	client.PutComposite("/a.kdbx", []byte("a"))
+	time.Sleep(2 * time.Second)
+
+	if held, locked := client.Held("/a.kdbx"); held || !locked {
+		t.Fatalf("Held() = %v, %v after the screen locked, want false, true", held, locked)
 	}
 }
 
