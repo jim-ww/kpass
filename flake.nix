@@ -123,6 +123,8 @@
               description = "Idle time before the agent locks (KPASS_AGENT_TIMEOUT).";
             };
 
+            notify = lib.mkEnableOption "a desktop notification each time the agent's keys are used";
+
             browsers = lib.mkOption {
               type = lib.types.listOf (lib.types.enum (builtins.attrNames browsers));
               default = [ ];
@@ -159,7 +161,8 @@
                 ExecStart = "${lib.getExe cfg.package} agent" + lib.optionalString (cfg.browsers != [ ]) " -b";
                 Environment =
                   lib.optional (cfg.database != null) "KPASS_DATABASE=${cfg.database}"
-                  ++ lib.optional (cfg.timeout != null) "KPASS_AGENT_TIMEOUT=${cfg.timeout}";
+                  ++ lib.optional (cfg.timeout != null) "KPASS_AGENT_TIMEOUT=${cfg.timeout}"
+                  ++ lib.optional cfg.notify "KPASS_NOTIFY=1";
                 Restart = "on-failure";
               };
               Install.WantedBy = [ "default.target" ];

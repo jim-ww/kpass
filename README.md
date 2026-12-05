@@ -57,13 +57,16 @@ empty file to cancel.
 | `KPASS_AGENT_TIMEOUT` | agent idle timeout (15m) |
 | `KPASS_AGENT_SOCKET`, `KPASS_BROWSER_SOCKET` | socket paths |
 | `KPASS_BROWSER_APPROVE` | command approving browser requests |
+| `KPASS_NOTIFY` | notify each use of the agent's keys |
 
 ## Agent
 
 `kpass agent` keeps the database unlocked so the passphrase is typed once.
 After `KPASS_AGENT_TIMEOUT` idle it locks, and your login password unlocks it
 again (checked with PAM's `unix_chkpwd`; without it the keys are forgotten).
-`kpass lock` forgets the keys.
+`kpass lock` forgets the keys. With `KPASS_NOTIFY` set, each use of the keys
+shows a desktop notification naming the command, so unexpected access stands
+out.
 
 ## Browser
 
@@ -86,6 +89,7 @@ services.kpass = {
   database = "/home/you/Documents/vault.kdbx";
   browsers = [ "librewolf" ];  # firefox, chrome, chromium, brave, vivaldi, edge
   timeout = "30m";             # optional
+  notify = true;               # optional
 };
 ```
 

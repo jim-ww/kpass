@@ -193,6 +193,9 @@ func (sess *session) getLogins(req request) (response, int) {
 
 	count := len(entries)
 	sess.server.log().Info("served credentials", "url", req.URL, "count", count, "association", id)
+	if sess.server.Notify != nil {
+		sess.server.Notify(fmt.Sprintf("the browser got %d login(s) for %s", count, req.URL))
+	}
 	return response{Count: &count, Entries: entries, Hash: hash}, 0
 }
 

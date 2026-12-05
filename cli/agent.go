@@ -56,6 +56,9 @@ var agentCmd = &command{
 		}
 		logger := slog.New(slog.NewTextHandler(r.io.Err, &slog.HandlerOptions{Level: level}))
 		server := &agent.Server{Socket: r.env("AGENT_SOCKET"), Timeout: timeout, Logger: logger}
+		if r.envBool("NOTIFY") {
+			server.Notify = notifier(logger)
+		}
 
 		// The browser integration lives in the agent because it needs the
 		// same keys. It is set up first, so that a problem with it is reported
@@ -294,7 +297,20 @@ func (r *runner) browserServer(server *agent.Server, logger *slog.Logger) (*brow
 		Vault:    vault,
 		Approver: approver,
 		Logger:   logger,
+		Notify:   server.Notify,
 	}, nil
+}
+
+// notifier shows desktop notifications through notify-send.
+func notifier(logger *slog.Logger) func(string) {
+	return func(message string) {
+		c := exec.Command("notify-send", "--app-name=kpass", "kpass", message)
+		if err := c.Start(); err != nil {
+			logger.Warn("could not notify", "err", err)
+			return
+		}
+		go c.Wait()
+	}
 }
 
 // agentVault gives the browser integration the database, through the keys the

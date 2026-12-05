@@ -75,6 +75,8 @@ type Server struct {
 	Approver Approver
 	// Logger receives what the server does. Nil discards it.
 	Logger *slog.Logger
+	// Notify, when set, is told each time credentials are handed over.
+	Notify func(message string)
 
 	keys *keyPair
 }

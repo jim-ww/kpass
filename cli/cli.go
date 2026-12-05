@@ -134,6 +134,7 @@ Environment:
   KPASS_BACKUP_DIR        where to keep them instead
   KPASS_AGENT_SOCKET      the agent's socket, if not the default
   KPASS_AGENT_TIMEOUT     idle time before the agent locks (15m)
+  KPASS_NOTIFY            set to have the agent notify each use of the keys
   KPASS_BROWSER_SOCKET    the browser integration's socket, if not the default
   KPASS_BROWSER_APPROVE   command run to approve each browser request
   EDITOR                  what edit opens

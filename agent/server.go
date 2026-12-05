@@ -31,6 +31,8 @@ type Server struct {
 	// uses unix_chkpwd when there is one; without either, being idle wipes
 	// the keys instead of locking them.
 	CheckPassword func(password []byte) error
+	// Notify, when set, is told each time a client is handed keys.
+	Notify func(message string)
 
 	// quick serialises quick unlocks, so that the delay after a wrong password
 	// cannot be sidestepped by asking in parallel.
@@ -174,6 +176,7 @@ func (s *Server) serve(conn net.Conn) {
 	// A client that connects and says nothing must not hold the agent open.
 	conn.SetDeadline(time.Now().Add(30 * time.Second))
 
+	notified := false
 	reader := bufio.NewReader(conn)
 	encoder := json.NewEncoder(conn)
 
@@ -191,6 +194,14 @@ func (s *Server) serve(conn net.Conn) {
 			resp = s.quickUnlock(req.Password)
 		} else {
 			resp = s.handle(req)
+		}
+		if req.Op == OpDerive && resp.Found && !notified && s.Notify != nil {
+			notified = true
+			who := peerName(conn)
+			if who == "" {
+				who = "a client"
+			}
+			s.Notify(who + " used the keys for " + filepath.Base(req.Path))
 		}
 		if err := encoder.Encode(resp); err != nil {
 			return

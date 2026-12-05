@@ -46,3 +46,5 @@ func checkPeer(conn net.Conn) error {
 		return nil
 	})
 }
+
+func peerName(net.Conn) string { return "" }
