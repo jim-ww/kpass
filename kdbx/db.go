@@ -95,6 +95,17 @@ func Open(path string, creds Credentials, opts ...OpenOption) (*DB, error) {
 	return db, nil
 }
 
+// pending holds back the derived key an open computes until the open has
+// succeeded, so that a wrong passphrase leaves no wrong key in the store.
+type pending struct {
+	KeyStore
+	fingerprint, key []byte
+}
+
+func (p *pending) PutDerived(_ string, fingerprint, key []byte) {
+	p.fingerprint, p.key = fingerprint, key
+}
+
 // OpenWithSameCredentials opens another database with the credentials this one
 // was opened with. It exists so a merge between two copies of the same database
 // does not have to ask for the same passphrase twice, and so that passphrase
@@ -112,7 +123,18 @@ func openWith(path string, keys *keyring) (*DB, error) {
 	if err != nil {
 		return nil, fmt.Errorf("reading %s: %w", path, err)
 	}
+	// The derived key is only stored once it has decrypted the file.
+	store := keys.keys
+	var held *pending
+	if store != nil {
+		held = &pending{KeyStore: store}
+		keys.keys = held
+	}
 	c, h, err := decodeFile(data, keys)
+	keys.keys = store
+	if err == nil && held != nil && held.key != nil {
+		store.PutDerived(path, held.fingerprint, held.key)
+	}
 	if err != nil {
 		if errors.Is(err, ErrWrongCredentials) {
 			return nil, err
