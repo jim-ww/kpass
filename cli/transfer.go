@@ -22,7 +22,7 @@ func parseFormat(name string) (kdbx.Format, error) {
 var exportCmd = &command{
 	name:    "export",
 	args:    "[-f format]",
-	summary: "Write everything, passwords included, to standard output",
+	summary: "Write everything, passwords included, to standard output; always asks for the passphrase",
 	run: func(r *runner, args []string) error {
 		fs := r.flags()
 		name := fs.String("f", "json", fmt.Sprintf("format: %s", joinNames(kdbx.Formats())))
@@ -33,7 +33,7 @@ var exportCmd = &command{
 		if err != nil {
 			return err
 		}
-		db, err := r.open()
+		db, err := r.openAsking()
 		if err != nil {
 			return err
 		}

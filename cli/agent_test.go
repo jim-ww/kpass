@@ -120,4 +120,12 @@ func TestForwarded(t *testing.T) {
 	if _, _, err := with(nil, "", "show", "Work/Nothing"); err == nil {
 		t.Error("a missing entry showed")
 	}
+
+	// Export takes everything, so the agent's keys are not enough.
+	if _, _, err := with(nil, "", "export"); err == nil {
+		t.Error("export worked without the passphrase")
+	}
+	if out, _, err := with(nil, fixturePass+"\n", "export"); err != nil || !strings.Contains(out, "Work") {
+		t.Errorf("export with the passphrase = %v", err)
+	}
 }

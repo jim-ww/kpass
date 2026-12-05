@@ -96,6 +96,22 @@ func (r *runner) open() (*kdbx.DB, error) {
 	return kdbx.Open(path, creds, opts...)
 }
 
+// openAsking unlocks the database with credentials typed now, never with the
+// agent's keys. It guards what takes everything at once, which anything able
+// to run a command could otherwise do unnoticed.
+func (r *runner) openAsking() (*kdbx.DB, error) {
+	path, err := r.databasePath()
+	if err != nil {
+		return nil, err
+	}
+	creds, err := r.credentials(path, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer creds.Wipe()
+	return kdbx.Open(path, creds)
+}
+
 // agent connects to the running agent, or returns nil when there is none.
 func (r *runner) agent() *agent.Client {
 	client, err := agent.Dial(r.env("AGENT_SOCKET"))
