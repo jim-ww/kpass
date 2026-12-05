@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -99,6 +100,7 @@ func (r *runner) save(db *kdbx.DB) error {
 // pipes expect. The reader is kept for the whole run, so that a second answer
 // already in its buffer is not lost.
 type prompter struct {
+	ctx  context.Context
 	out  io.Writer
 	in   *bufio.Reader
 	tty  bool
@@ -107,7 +109,7 @@ type prompter struct {
 
 func (r *runner) prompter() *prompter {
 	if r.prompts == nil {
-		p := &prompter{out: r.io.Err, in: bufio.NewReader(r.io.In)}
+		p := &prompter{ctx: r.ctx, out: r.io.Err, in: bufio.NewReader(r.io.In)}
 		if f, ok := r.io.In.(*os.File); ok {
 			if info, err := f.Stat(); err == nil && info.Mode()&os.ModeCharDevice != 0 {
 				p.tty, p.file = true, f
@@ -193,10 +195,26 @@ func (p *prompter) rest() ([]byte, error) {
 	return data, nil
 }
 
+// line reads one line, giving up when the context is cancelled, as by Ctrl+C,
+// which would otherwise be caught and leave the read waiting.
 func (p *prompter) line() ([]byte, error) {
-	line, err := p.in.ReadString('\n')
-	if err != nil && (err != io.EOF || line == "") {
-		return nil, fmt.Errorf("reading input: %w", err)
+	type result struct {
+		line string
+		err  error
 	}
-	return []byte(strings.TrimRight(line, "\r\n")), nil
+	done := make(chan result, 1)
+	go func() {
+		line, err := p.in.ReadString('\n')
+		done <- result{line, err}
+	}()
+	var res result
+	select {
+	case res = <-done:
+	case <-p.ctx.Done():
+		return nil, errors.New("interrupted")
+	}
+	if res.err != nil && (res.err != io.EOF || res.line == "") {
+		return nil, fmt.Errorf("reading input: %w", res.err)
+	}
+	return []byte(strings.TrimRight(res.line, "\r\n")), nil
 }
