@@ -75,6 +75,23 @@ kpass agent -b
 Then press Connect in keepassxc-browser. Uses KeePassXC's socket, so the two
 can't run together. Linux and macOS.
 
+## Home Manager
+
+The flake's `homeManagerModules.default` runs the agent as a systemd user
+service and writes the browser manifests:
+
+```nix
+services.kpass = {
+  enable = true;
+  database = "/home/you/Documents/vault.kdbx";
+  browsers = [ "librewolf" ];  # firefox, chrome, chromium, brave, vivaldi, edge
+  timeout = "30m";             # optional
+};
+```
+
+Remove manifests left by `kpass browser install` first, or Home Manager will
+refuse to overwrite them.
+
 ## Safety
 
 Saves keep unknown XML intact, verify the new file decrypts to what is in
