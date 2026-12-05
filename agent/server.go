@@ -52,8 +52,8 @@ type Server struct {
 
 // entry is what the agent remembers about one database.
 type entry struct {
-	composite []byte
-	derived   map[string][]byte
+	composite secret
+	derived   map[string]secret
 }
 
 // ErrAlreadyRunning is returned when another agent already holds the socket.
@@ -226,10 +226,12 @@ func (s *Server) handle(req Request) Response {
 	}
 }
 
+func (e *entry) hasComposite() bool { return e.composite.id != 0 || e.composite.mem != nil }
+
 func (s *Server) entryFor(path string) *entry {
 	held, ok := s.keys[path]
 	if !ok {
-		held = &entry{derived: map[string][]byte{}}
+		held = &entry{derived: map[string]secret{}}
 		s.keys[path] = held
 	}
 	return held
@@ -243,9 +245,9 @@ func (s *Server) wipe(path string) {
 	if !ok {
 		return
 	}
-	clear(held.composite)
+	held.composite.wipe()
 	for k, key := range held.derived {
-		clear(key)
+		key.wipe()
 		delete(held.derived, k)
 	}
 	delete(s.keys, path)
@@ -263,7 +265,7 @@ func (s *Server) Held(path string) (held, locked bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	entry, ok := s.keys[path]
-	if !ok || len(entry.composite) == 0 {
+	if !ok || !entry.hasComposite() {
 		return false, false
 	}
 	return !s.locked, s.locked
@@ -436,10 +438,10 @@ func (s *Server) Composite(path string) ([]byte, bool) {
 	s.lastUsed = time.Now()
 
 	held, ok := s.keys[path]
-	if !ok || s.locked || len(held.composite) == 0 {
+	if !ok || s.locked || !held.hasComposite() {
 		return nil, false
 	}
-	return slices.Clone(held.composite), true
+	return held.composite.read()
 }
 
 // PutComposite stores the composite key for a database. A command only
@@ -451,15 +453,23 @@ func (s *Server) PutComposite(path string, composite []byte) {
 	s.lastUsed = time.Now()
 	if s.locked {
 		held, ok := s.keys[path]
-		if !ok || !bytes.Equal(held.composite, composite) {
+		same := false
+		if ok {
+			current, _ := held.composite.read()
+			same = bytes.Equal(current, composite)
+			clear(current)
+		}
+		if !same {
 			s.wipeAll()
 		}
 		s.locked = false
 	}
-	if held, ok := s.keys[path]; !ok || len(held.composite) == 0 {
+	held := s.entryFor(path)
+	if !held.hasComposite() {
 		s.log().Info("holding keys", "database", path)
 	}
-	s.entryFor(path).composite = slices.Clone(composite)
+	held.composite.wipe()
+	held.composite = newSecret(composite)
 }
 
 // Derived returns the stored derived key for one set of parameters.
@@ -476,7 +486,7 @@ func (s *Server) Derived(path string, fingerprint []byte) ([]byte, bool) {
 	if !ok {
 		return nil, false
 	}
-	return slices.Clone(key), true
+	return key.read()
 }
 
 // PutDerived stores a derived key against the parameters it belongs to.
@@ -484,7 +494,14 @@ func (s *Server) PutDerived(path string, fingerprint, key []byte) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.lastUsed = time.Now()
-	s.entryFor(path).derived[hex.EncodeToString(fingerprint)] = slices.Clone(key)
+	// Only the file as it is now matters: a key for parameters it has since
+	// left behind would only take up room in the keyring.
+	held := s.entryFor(path)
+	for name, old := range held.derived {
+		old.wipe()
+		delete(held.derived, name)
+	}
+	held.derived[hex.EncodeToString(fingerprint)] = newSecret(key)
 }
 
 // Lock makes the agent forget everything it holds.

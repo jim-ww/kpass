@@ -65,7 +65,8 @@ empty file to cancel.
 `kpass agent` keeps the database unlocked so the passphrase is typed once.
 While it runs, commands run inside it and only their output comes back: the
 keys never leave the agent, so nothing can take them and decrypt the file
-later.
+later. On Linux the agent keeps them in the kernel keyring of one of its
+threads, which no other process can read.
 After `KPASS_AGENT_TIMEOUT` idle, when the screen locks or before suspend
 (seen through `dbus-monitor`, if there is one) it locks, and your login password unlocks it
 again (checked with PAM's `unix_chkpwd`; without it the keys are forgotten).

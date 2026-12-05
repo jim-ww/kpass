@@ -101,8 +101,8 @@ func TestForwarded(t *testing.T) {
 	if _, errOut, err := with(editor(t, `sed -i 's/^username: .*/username: bob/' "$f"`), "", "edit", "Work/Example"); err != nil {
 		t.Fatalf("edit = %v\n%s", err, errOut)
 	}
-	if out, _, _ := with(nil, "", "show", "Work/Example", "username"); out != "bob\n" {
-		t.Errorf("username after edit = %q", out)
+	if out, errOut, err := with(nil, "", "show", "Work/Example", "username"); out != "bob\n" {
+		t.Errorf("username after edit = %q, %v\n%s", out, err, errOut)
 	}
 
 	dir := t.TempDir()
