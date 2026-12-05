@@ -46,6 +46,12 @@ func Browsers() []Browser {
 			},
 		},
 		{
+			Name: "LibreWolf", Key: "librewolf", firefoxStyle: true,
+			dirs: map[string][]string{
+				"linux": {".librewolf/native-messaging-hosts"},
+			},
+		},
+		{
 			Name: "Chrome", Key: "chrome",
 			dirs: map[string][]string{
 				"linux":   {".config/google-chrome/NativeMessagingHosts"},
