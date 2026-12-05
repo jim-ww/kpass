@@ -164,3 +164,25 @@ func TestContextCancels(t *testing.T) {
 		t.Error("Copy() ignored a cancelled context")
 	}
 }
+
+// TestCopySensitive checks that a copy is marked as a secret, and still works
+// with a tool too old to know how.
+func TestCopySensitive(t *testing.T) {
+	record := fakeTool(t, `echo "$@" > {{record}}.args; cat > {{record}}`)
+	tools[0].sensitive = []string{"--sensitive"}
+	if err := Copy(t.Context(), "s3cret"); err != nil {
+		t.Fatalf("Copy() = %v", err)
+	}
+	if args, _ := os.ReadFile(record + ".args"); !strings.Contains(string(args), "--sensitive") {
+		t.Errorf("the tool was run as %q, want it marked sensitive", args)
+	}
+
+	record = fakeTool(t, `[ "$1" = --sensitive ] && exit 2; cat > {{record}}`)
+	tools[0].sensitive = []string{"--sensitive"}
+	if err := Copy(t.Context(), "s3cret"); err != nil {
+		t.Fatalf("Copy() with an old tool = %v", err)
+	}
+	if content, _ := os.ReadFile(record); string(content) != "s3cret" {
+		t.Errorf("the old tool received %q", content)
+	}
+}

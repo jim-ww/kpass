@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"slices"
 )
 
 // ErrUnavailable is returned when no usable clipboard tool is installed.
@@ -24,6 +25,10 @@ type tool struct {
 	// clear empties the clipboard. When nil, the copy command is run with
 	// empty input instead.
 	clear []string
+	// sensitive are arguments that mark the copy as a secret, so that
+	// clipboard managers leave it out of their history. A tool too old to
+	// know them is run without.
+	sensitive []string
 	// wayland and x11 restrict a tool to a session type that provides it.
 	wayland bool
 	x11     bool
@@ -32,7 +37,7 @@ type tool struct {
 // tools is a variable so that tests can stand in a fake one; the list itself
 // never changes at runtime.
 var tools = []tool{
-	{name: "wl-copy", copy: []string{"wl-copy"}, clear: []string{"wl-copy", "--clear"}, wayland: true},
+	{name: "wl-copy", copy: []string{"wl-copy"}, clear: []string{"wl-copy", "--clear"}, sensitive: []string{"--sensitive"}, wayland: true},
 	{name: "xclip", copy: []string{"xclip", "-selection", "clipboard"}, x11: true},
 	{name: "xsel", copy: []string{"xsel", "--clipboard", "--input"}, x11: true},
 	{name: "pbcopy", copy: []string{"pbcopy"}},
@@ -54,6 +59,11 @@ func Copy(ctx context.Context, text string) error {
 	t, err := find()
 	if err != nil {
 		return err
+	}
+	if len(t.sensitive) > 0 {
+		if err := t.run(ctx, append(slices.Clone(t.copy), t.sensitive...), text); err == nil {
+			return nil
+		}
 	}
 	return t.run(ctx, t.copy, text)
 }
