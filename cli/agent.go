@@ -211,6 +211,9 @@ func (r *runner) installBrowsers(home string, targets []browser.Browser, onlyPre
 	if resolved, err := filepath.EvalSymlinks(self); err == nil {
 		self = resolved
 	}
+	if strings.Contains(self, string(filepath.Separator)+"go-build") {
+		return fmt.Errorf("%s is a temporary build that go run deletes on exit; run install from an installed kpass", self)
+	}
 	dir, err := os.UserConfigDir()
 	if err != nil {
 		return err
