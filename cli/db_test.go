@@ -105,3 +105,22 @@ func TestDBName(t *testing.T) {
 		t.Errorf("db = %s", info)
 	}
 }
+
+func TestDBSecretService(t *testing.T) {
+	db := writable(t)
+	if _, _, err := kpass(t, db, fixturePass+"\n", "db", "-secret-service", "Work"); err != nil {
+		t.Fatal(err)
+	}
+	if out, _, _ := kpass(t, db, fixturePass+"\n", "db"); !strings.Contains(out, "secret service: /Work") {
+		t.Errorf("db does not show the exposed group:\n%s", out)
+	}
+	if _, _, err := kpass(t, db, fixturePass+"\n", "db", "-secret-service", "Nowhere"); err == nil {
+		t.Error("exposed a group that does not exist")
+	}
+	if _, _, err := kpass(t, db, fixturePass+"\n", "db", "-no-secret-service"); err != nil {
+		t.Fatal(err)
+	}
+	if out, _, _ := kpass(t, db, fixturePass+"\n", "db"); strings.Contains(out, "secret service") {
+		t.Errorf("still exposed:\n%s", out)
+	}
+}

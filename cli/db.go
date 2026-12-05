@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jim/kpass/kdbx"
+	"github.com/jim/kpass/secrets"
 )
 
 // format holds the flags that say how a database is encrypted, shared by init
@@ -151,6 +152,8 @@ var dbCmd = &command{
 		noPassword := fs.Bool("no-password", false, "remove the passphrase, leaving the key file")
 		keyFile := fs.String("keyfile", "", "require this key file, generating it if it does not exist")
 		noKeyFile := fs.Bool("no-keyfile", false, "stop requiring a key file")
+		exposeGroup := fs.String("secret-service", "", "offer the entries under this group to Secret Service clients (\"/\" for all)")
+		noSecretService := fs.Bool("no-secret-service", false, "offer nothing to Secret Service clients")
 		if _, err := r.parse(fs, args, 0, 0); err != nil {
 			return err
 		}
@@ -194,6 +197,16 @@ var dbCmd = &command{
 		}
 		if set["description"] {
 			db.SetDescription(f.about)
+		}
+		if set["secret-service"] {
+			g, err := db.Group(strings.Trim(*exposeGroup, "/"))
+			if err != nil {
+				return err
+			}
+			secrets.SetExposedGroup(db, g)
+		}
+		if *noSecretService {
+			db.RemoveCustomData("FDO_SECRETS_EXPOSED_GROUP")
 		}
 
 		if *passwd || *noPassword || *keyFile != "" || *noKeyFile {
@@ -286,6 +299,9 @@ func (r *runner) describe(db *kdbx.DB) {
 	}
 	if about := db.Description(); about != "" {
 		fmt.Fprintf(w, "description: %s\n", about)
+	}
+	if g, ok := secrets.ExposedGroup(db); ok {
+		fmt.Fprintf(w, "secret service: /%s\n", g.Path())
 	}
 	entries, groups := 0, 0
 	if root, err := db.Root(); err == nil {

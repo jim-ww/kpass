@@ -95,6 +95,23 @@ argument and prints the answer, such as `bemenu -x indicator -p` or
 `fuzzel --dmenu --password --prompt`, the agent asks for your login password
 before a new browser connects, and unlocks when the extension asks it to.
 
+## Secret Service
+
+`kpass agent -s` makes the agent the desktop's Secret Service, the password
+store GNOME Keyring or KeePassXC otherwise provide, so programs such as
+pinentry, browsers or `secret-tool` keep their secrets in the database. Only
+the entries under one group are offered, as in KeePassXC, and the database
+reads and changes the same way under either:
+
+```sh
+kpass db -secret-service /Secrets   # or / for everything; -no-secret-service to stop
+kpass agent -s
+```
+
+It is off by default, and cannot run beside another Secret Service. While the
+agent is locked, clients are told so; with `KPASS_ASKPASS` set they can ask it
+to unlock.
+
 ## Home Manager
 
 The flake's `homeManagerModules.default` runs the agent as a systemd user
@@ -107,6 +124,7 @@ services.kpass = {
   browsers = [ "librewolf" ];  # firefox, chrome, chromium, brave, vivaldi, edge
   timeout = "30m";             # optional
   notify = true;               # optional
+  secretService = true;        # optional, see Secret Service
 };
 ```
 

@@ -125,6 +125,8 @@
 
             notify = lib.mkEnableOption "a desktop notification each time the agent's keys are used";
 
+            secretService = lib.mkEnableOption "the agent as the desktop's Secret Service (agent -s), in place of GNOME Keyring or KeePassXC; choose what it offers with kpass db -secret-service <group>";
+
             askpass = lib.mkOption {
               type = lib.types.nullOr lib.types.str;
               default = null;
@@ -146,6 +148,10 @@
                 assertion = cfg.browsers == [ ] || cfg.database != null;
                 message = "services.kpass.browsers needs services.kpass.database.";
               }
+              {
+                assertion = !cfg.secretService || cfg.database != null;
+                message = "services.kpass.secretService needs services.kpass.database.";
+              }
             ];
 
             home.packages = [ cfg.package ];
@@ -165,7 +171,10 @@
             systemd.user.services.kpass-agent = {
               Unit.Description = "kpass agent";
               Service = {
-                ExecStart = "${lib.getExe cfg.package} agent" + lib.optionalString (cfg.browsers != [ ]) " -b";
+                ExecStart =
+                  "${lib.getExe cfg.package} agent"
+                  + lib.optionalString (cfg.browsers != [ ]) " -b"
+                  + lib.optionalString cfg.secretService " -s";
                 Environment =
                   lib.optional (cfg.database != null) "KPASS_DATABASE=${cfg.database}"
                   ++ lib.optional (cfg.timeout != null) "KPASS_AGENT_TIMEOUT=${cfg.timeout}"

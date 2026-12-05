@@ -17,16 +17,18 @@ import (
 	"github.com/jim/kpass/agent"
 	"github.com/jim/kpass/browser"
 	"github.com/jim/kpass/kdbx"
+	"github.com/jim/kpass/secrets"
 )
 
 var agentCmd = &command{
 	local:   true,
 	name:    "agent",
-	args:    "[-b] [-q] | status | stop",
-	summary: "Keep the database unlocked; -b also serves the browser",
+	args:    "[-b] [-s] [-q] | status | stop",
+	summary: "Keep the database unlocked; -b also serves the browser, -s the Secret Service",
 	run: func(r *runner, args []string) error {
 		fs := r.flags()
 		withBrowser := fs.Bool("b", false, "also answer the KeePassXC browser extension")
+		withSecrets := fs.Bool("s", false, "also be the desktop's Secret Service, as KeePassXC can")
 		quiet := fs.Bool("q", false, "log only errors")
 		args, err := r.parse(fs, args, 0, 1)
 		if err != nil {
@@ -75,11 +77,15 @@ var agentCmd = &command{
 		// The browser integration lives in the agent because it needs the
 		// same keys. It is set up first, so that a problem with it is reported
 		// before anything listens.
-		var bridge *browser.Server
-		if *withBrowser {
-			if bridge, err = r.browserServer(server, logger); err != nil {
+		var vault *agentVault
+		if *withBrowser || *withSecrets {
+			if vault, err = r.agentVault(server, logger); err != nil {
 				return err
 			}
+		}
+		var bridge *browser.Server
+		if *withBrowser {
+			bridge = vault.browserServer(r.env("BROWSER_SOCKET"))
 		}
 
 		ctx, cancel := context.WithCancel(r.ctx)
@@ -90,6 +96,16 @@ var agentCmd = &command{
 				defer cancel()
 				if err := bridge.Run(ctx); err != nil {
 					logger.Error("browser integration stopped", "err", err)
+				}
+			})
+		}
+		if *withSecrets {
+			// Without it the agent is still useful, so a failure here, such
+			// as GNOME Keyring holding the name, is reported and nothing more.
+			service := &secrets.Service{Path: vault.path, Vault: vault, Logger: logger, Notify: server.Notify}
+			wg.Go(func() {
+				if err := service.Run(ctx); err != nil {
+					logger.Error("secret service not started", "err", err)
 				}
 			})
 		}
@@ -280,8 +296,9 @@ var proxyCmd = &command{
 	},
 }
 
-// browserServer builds the browser integration around the agent's keys.
-func (r *runner) browserServer(server *agent.Server, logger *slog.Logger) (*browser.Server, error) {
+// agentVault builds the database access the browser integration and the
+// Secret Service share, around the agent's keys.
+func (r *runner) agentVault(server *agent.Server, logger *slog.Logger) (*agentVault, error) {
 	path, err := r.databasePath()
 	if err != nil {
 		return nil, err
@@ -306,16 +323,16 @@ func (r *runner) browserServer(server *agent.Server, logger *slog.Logger) (*brow
 		logger:     logger,
 		save:       []kdbx.SaveOption{kdbx.WithBackupCount(backups), kdbx.WithBackupDir(r.env("BACKUP_DIR"))},
 	}
-	bridge := &browser.Server{
-		Socket: r.env("BROWSER_SOCKET"),
-		Vault:  vault,
-		Logger: logger,
-		Notify: server.Notify,
+	return vault, nil
+}
+
+// browserServer builds the browser integration.
+func (v *agentVault) browserServer(socket string) *browser.Server {
+	bridge := &browser.Server{Socket: socket, Vault: v, Logger: v.logger, Notify: v.server.Notify}
+	if v.askpass != "" {
+		bridge.Approve = v.approve
 	}
-	if vault.askpass != "" {
-		bridge.Approve = vault.approve
-	}
-	return bridge, nil
+	return bridge
 }
 
 // notifier shows desktop notifications through notify-send.
