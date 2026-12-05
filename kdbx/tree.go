@@ -6,6 +6,7 @@ import (
 	"iter"
 	"slices"
 	"strings"
+	"uuid"
 )
 
 // ErrNotFound is returned when a path or name does not name anything in the
@@ -45,7 +46,7 @@ func (db *DB) Root() (*Group, error) {
 func (g *Group) Name() string { return g.n.get("Name") }
 
 // UUID returns the group's stable identifier.
-func (g *Group) UUID() UUID { return parseUUID(g.n.get("UUID")) }
+func (g *Group) UUID() uuid.UUID { return parseUUID(g.n.get("UUID")) }
 
 // Notes returns the group's notes.
 func (g *Group) Notes() string { return g.n.get("Notes") }

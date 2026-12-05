@@ -1,44 +1,25 @@
 package kdbx
 
 import (
-	"crypto/rand"
 	"encoding/base64"
 	"encoding/binary"
-	"encoding/hex"
 	"strings"
 	"time"
+	"uuid"
 )
 
-// UUID identifies a group or an entry for as long as it exists, whatever it is
-// renamed to or wherever it is moved.
-type UUID [16]byte
-
-// String renders the identifier in hex, the way the browser extension and
-// KeePassXC show it.
-func (u UUID) String() string { return hex.EncodeToString(u[:]) }
-
-// IsZero reports whether the identifier is unset.
-func (u UUID) IsZero() bool { return u == UUID{} }
-
-func newUUID() UUID {
-	var u UUID
-	if _, err := rand.Read(u[:]); err != nil {
-		panic("kdbx: no secure randomness available: " + err.Error())
-	}
-	return u
-}
-
 // parseUUID reads an identifier as the XML stores it, base64. Anything else
-// reads as the zero identifier.
-func parseUUID(s string) UUID {
-	var u UUID
+// reads as the nil identifier.
+func parseUUID(s string) uuid.UUID {
+	var u uuid.UUID
 	if decoded, err := base64.StdEncoding.DecodeString(strings.TrimSpace(s)); err == nil && len(decoded) == len(u) {
 		copy(u[:], decoded)
 	}
 	return u
 }
 
-func (u UUID) xml() string { return base64.StdEncoding.EncodeToString(u[:]) }
+// uuidXML writes an identifier as the XML stores it.
+func uuidXML(u uuid.UUID) string { return base64.StdEncoding.EncodeToString(u[:]) }
 
 // KDBX 4 stores a time as seconds since the start of year 1, little endian and
 // base64 encoded; KDBX 3.1 spells it out.

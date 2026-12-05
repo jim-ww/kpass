@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strconv"
 	"time"
+	"uuid"
 )
 
 // MergeResult reports what a merge did.
@@ -70,7 +71,7 @@ func (db *DB) mergeGroups(other *DB, result *MergeResult) error {
 
 	// The root groups are the same group by definition, whatever their
 	// identifiers say: every database has exactly one and it is the top.
-	parentOf := func(g *Group) UUID {
+	parentOf := func(g *Group) uuid.UUID {
 		if g.parent.parent == nil {
 			return root.UUID()
 		}
@@ -98,7 +99,7 @@ func (db *DB) mergeGroups(other *DB, result *MergeResult) error {
 			name := created.Name()
 			copyGroupFields(created.n, source.n)
 			created.n.set("Name", name)
-			created.n.set("UUID", source.UUID().xml())
+			created.n.set("UUID", uuidXML(source.UUID()))
 			result.GroupsAdded++
 			continue
 		}
@@ -227,10 +228,10 @@ func (db *DB) deletions() []*node { return db.doc.path("Root", "DeletedObjects")
 
 // deletedAfter reports whether this database recorded the object as deleted
 // at or after the given time.
-func (db *DB) deletedAfter(uuid UUID, at time.Time) bool {
+func (db *DB) deletedAfter(id uuid.UUID, at time.Time) bool {
 	for _, deletion := range db.deletions() {
 		when, _ := parseTime(deletion.get("DeletionTime"))
-		if parseUUID(deletion.get("UUID")) == uuid && !when.Before(at) {
+		if parseUUID(deletion.get("UUID")) == id && !when.Before(at) {
 			return true
 		}
 	}

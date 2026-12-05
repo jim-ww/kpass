@@ -125,13 +125,13 @@ func (s *Service) open() (*state, bool) {
 }
 
 func (s *Service) itemPath(e *kdbx.Entry) dbus.ObjectPath {
-	return s.collectionPath() + "/" + dbus.ObjectPath(e.UUID().String())
+	return s.collectionPath() + "/" + dbus.ObjectPath(hexID(e.UUID()))
 }
 
 func (st *state) entry(s *Service, path dbus.ObjectPath) (*kdbx.Entry, bool) {
 	id := strings.TrimPrefix(string(path), string(s.collectionPath())+"/")
 	for _, e := range items(st.exposed) {
-		if e.UUID().String() == id {
+		if hexID(e.UUID()) == id {
 			return e, true
 		}
 	}

@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"uuid"
 
 	"github.com/jim/kpass/kdbx"
 )
@@ -54,9 +55,9 @@ func ExposedGroup(db *kdbx.DB) (*kdbx.Group, bool) {
 	if !ok {
 		return nil, false
 	}
-	want := strings.ToLower(strings.NewReplacer("{", "", "}", "", "-", "").Replace(strings.TrimSpace(value)))
-	root, err := db.Root()
-	if err != nil || len(want) != 32 {
+	want, err := uuid.Parse(strings.TrimSpace(value))
+	root, rootErr := db.Root()
+	if err != nil || rootErr != nil {
 		return nil, false
 	}
 	return findGroup(root, want)
@@ -64,12 +65,11 @@ func ExposedGroup(db *kdbx.DB) (*kdbx.Group, bool) {
 
 // SetExposedGroup sets the group a database offers, as KeePassXC writes it.
 func SetExposedGroup(db *kdbx.DB, g *kdbx.Group) {
-	h := g.UUID().String()
-	db.SetCustomData(exposedGroupKey, fmt.Sprintf("{%s-%s-%s-%s-%s}", h[0:8], h[8:12], h[12:16], h[16:20], h[20:]))
+	db.SetCustomData(exposedGroupKey, "{"+g.UUID().String()+"}")
 }
 
-func findGroup(g *kdbx.Group, want string) (*kdbx.Group, bool) {
-	if g.UUID().String() == want {
+func findGroup(g *kdbx.Group, want uuid.UUID) (*kdbx.Group, bool) {
+	if g.UUID() == want {
 		return g, true
 	}
 	for child := range g.Groups() {
@@ -79,6 +79,10 @@ func findGroup(g *kdbx.Group, want string) (*kdbx.Group, bool) {
 	}
 	return nil, false
 }
+
+// hexID writes an identifier as KeePassXC shows it to clients: 32 hex
+// digits, no dashes.
+func hexID(u uuid.UUID) string { return hex.EncodeToString(u[:]) }
 
 // items lists the entries offered: everything under the exposed group but
 // what is in the recycle bin.
@@ -124,7 +128,7 @@ func attributes(e *kdbx.Entry, exposed *kdbx.Group) map[string]string {
 		}
 		attrs[key] = f.Value
 	}
-	attrs[attrUUID] = e.UUID().String()
+	attrs[attrUUID] = hexID(e.UUID())
 	attrs[attrPath] = itemPath(e, exposed)
 	if config, err := e.TOTP(); err == nil {
 		if code, err := config.Generate(time.Now()); err == nil {
@@ -213,9 +217,12 @@ func setSecret(e *kdbx.Entry, value []byte, contentType string) error {
 func search(exposed *kdbx.Group, attrs map[string]string) []*kdbx.Entry {
 	candidates := items(exposed)
 	if want, ok := attrs[attrUUID]; ok {
-		want = strings.ToLower(want)
+		id, err := uuid.Parse(want)
+		if err != nil {
+			return nil
+		}
 		for _, e := range candidates {
-			if e.UUID().String() == want {
+			if e.UUID() == id {
 				return []*kdbx.Entry{e}
 			}
 		}

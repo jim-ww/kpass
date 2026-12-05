@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"uuid"
 )
 
 // Generator is the name kpass records in databases it writes, the way KeePassXC
@@ -214,7 +215,7 @@ func newDocument(o CreateOptions, kdbx4 bool) (*node, error) {
 // newGroupNode is a new group, as KeePassXC makes one.
 func newGroupNode(name string, kdbx4 bool) *node {
 	g := newNode("Group", "")
-	g.set("UUID", newUUID().xml())
+	g.set("UUID", uuidXML(uuid.New()))
 	g.set("Name", name)
 	g.set("Notes", "")
 	g.set("IconID", "48")
@@ -223,14 +224,14 @@ func newGroupNode(name string, kdbx4 bool) *node {
 	g.set("DefaultAutoTypeSequence", "")
 	g.set("EnableAutoType", "null")
 	g.set("EnableSearching", "null")
-	g.set("LastTopVisibleEntry", UUID{}.xml())
+	g.set("LastTopVisibleEntry", uuidXML(uuid.Nil()))
 	return g
 }
 
 // newEntryNode is a new entry with no fields yet.
 func newEntryNode(kdbx4 bool) *node {
 	e := newNode("Entry", "")
-	e.set("UUID", newUUID().xml())
+	e.set("UUID", uuidXML(uuid.New()))
 	e.set("IconID", "0")
 	e.set("ForegroundColor", "")
 	e.set("BackgroundColor", "")

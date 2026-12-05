@@ -52,7 +52,7 @@ func TestAttributesAndPath(t *testing.T) {
 
 	attrs := attributes(e, exposed)
 	want := map[string]string{"Title": "mail", "UserName": "alice", "URL": "", "Notes": "", "server": "imap.example.com",
-		"Uuid": e.UUID().String(), "Path": "/Web/mail"}
+		"Uuid": hexID(e.UUID()), "Path": "/Web/mail"}
 	for k, v := range want {
 		if attrs[k] != v {
 			t.Errorf("%s = %q, want %q", k, attrs[k], v)
@@ -94,7 +94,7 @@ func TestSearch(t *testing.T) {
 	if n := count(map[string]string{"hidden": "y"}); n != 0 {
 		t.Errorf("search on a protected field alone found %d", n)
 	}
-	if n := count(map[string]string{"Uuid": a.UUID().String(), "service": "nope"}); n != 1 {
+	if n := count(map[string]string{"Uuid": hexID(a.UUID()), "service": "nope"}); n != 1 {
 		t.Errorf("Uuid did not decide alone: %d", n)
 	}
 	if n := count(map[string]string{"Path": "/b"}); n != 1 {

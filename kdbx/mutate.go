@@ -79,7 +79,7 @@ func (e *Entry) MoveTo(dst *Group) error {
 		return fmt.Errorf("entry is no longer in group %q", e.group.Path())
 	}
 	dst.n.insert(e.n, "Group")
-	e.n.set("PreviousParentGroup", previous.xml())
+	e.n.set("PreviousParentGroup", uuidXML(previous))
 	e.setTime("LocationChanged", now())
 	e.group = dst
 	return nil
@@ -101,7 +101,7 @@ func (g *Group) MoveTo(dst *Group) error {
 		return fmt.Errorf("group is no longer in %q", g.parent.Path())
 	}
 	dst.n.children = append(dst.n.children, g.n)
-	g.n.set("PreviousParentGroup", previous.xml())
+	g.n.set("PreviousParentGroup", uuidXML(previous))
 	g.setTime("LocationChanged", now())
 	g.parent = dst
 	return nil

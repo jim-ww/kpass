@@ -1,6 +1,9 @@
 package kdbx
 
-import "fmt"
+import (
+	"fmt"
+	"uuid"
+)
 
 // RecycleBinName is the name KeePassXC gives the recycle bin when it creates it.
 const RecycleBinName = "Recycle Bin"
@@ -21,21 +24,21 @@ func (db *DB) SetRecycleBinEnabled(enabled bool) {
 
 // RecycleBin returns the recycle bin group if the database has one.
 func (db *DB) RecycleBin() (*Group, bool) {
-	uuid := parseUUID(db.meta().get("RecycleBinUUID"))
-	if uuid.IsZero() {
+	id := parseUUID(db.meta().get("RecycleBinUUID"))
+	if id == uuid.Nil() {
 		return nil, false
 	}
-	return db.groupByUUID(uuid)
+	return db.groupByUUID(id)
 }
 
-func (db *DB) groupByUUID(uuid UUID) (*Group, bool) {
+func (db *DB) groupByUUID(id uuid.UUID) (*Group, bool) {
 	root, err := db.Root()
 	if err != nil {
 		return nil, false
 	}
 	var find func(*Group) (*Group, bool)
 	find = func(g *Group) (*Group, bool) {
-		if g.UUID() == uuid {
+		if g.UUID() == id {
 			return g, true
 		}
 		for child := range g.Groups() {
@@ -48,9 +51,9 @@ func (db *DB) groupByUUID(uuid UUID) (*Group, bool) {
 	return find(root)
 }
 
-func (db *DB) entryByUUID(uuid UUID) (*Entry, bool) {
+func (db *DB) entryByUUID(id uuid.UUID) (*Entry, bool) {
 	for entry := range db.Entries() {
-		if entry.UUID() == uuid {
+		if entry.UUID() == id {
 			return entry, true
 		}
 	}
@@ -75,7 +78,7 @@ func (db *DB) ensureRecycleBin() (*Group, error) {
 	bin.n.set("EnableAutoType", "false")
 	bin.n.set("EnableSearching", "false")
 
-	db.meta().set("RecycleBinUUID", bin.UUID().xml())
+	db.meta().set("RecycleBinUUID", uuidXML(bin.UUID()))
 	db.meta().set("RecycleBinChanged", db.timeText(now()))
 	return bin, nil
 }
@@ -132,7 +135,7 @@ func (db *DB) DeleteGroup(g *Group) error {
 
 func (db *DB) deleteGroupPermanently(g *Group) error {
 	if bin, ok := db.RecycleBin(); ok && bin.n == g.n {
-		db.meta().set("RecycleBinUUID", UUID{}.xml())
+		db.meta().set("RecycleBinUUID", uuidXML(uuid.Nil()))
 		db.meta().set("RecycleBinChanged", db.timeText(now()))
 	}
 	for e := range g.Walk() {
@@ -175,9 +178,9 @@ func (db *DB) EmptyRecycleBin() (int, error) {
 	return removed, nil
 }
 
-func (db *DB) recordDeletion(uuid UUID) {
+func (db *DB) recordDeletion(id uuid.UUID) {
 	d := newNode("DeletedObject", "")
-	d.set("UUID", uuid.xml())
+	d.set("UUID", uuidXML(id))
 	d.set("DeletionTime", db.timeText(now()))
 	list := db.doc.ensure("Root").ensure("DeletedObjects")
 	list.children = append(list.children, d)
@@ -203,11 +206,11 @@ func (db *DB) Restore(e *Entry) error {
 // PreviousParent returns the group an entry was in before it was last moved,
 // when the database records one.
 func (e *Entry) PreviousParent() (*Group, bool) {
-	uuid := parseUUID(e.n.get("PreviousParentGroup"))
-	if uuid.IsZero() {
+	id := parseUUID(e.n.get("PreviousParentGroup"))
+	if id == uuid.Nil() {
 		return nil, false
 	}
-	return e.db.groupByUUID(uuid)
+	return e.db.groupByUUID(id)
 }
 
 // collect gathers a sequence first, for loops that change what it walks.

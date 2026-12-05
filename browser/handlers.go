@@ -1,9 +1,11 @@
 package browser
 
 import (
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"strings"
+	"uuid"
 
 	"github.com/jim/kpass/genpass"
 	"github.com/jim/kpass/kdbx"
@@ -360,7 +362,7 @@ func (sess *session) databaseGroups() (response, int) {
 }
 
 func groupNodeOf(g *kdbx.Group) groupNode {
-	node := groupNode{Name: g.Name(), UUID: g.UUID().String(), Children: []groupNode{}}
+	node := groupNode{Name: g.Name(), UUID: hexID(g.UUID()), Children: []groupNode{}}
 	for child := range g.Groups() {
 		node.Children = append(node.Children, groupNodeOf(child))
 	}
@@ -385,7 +387,7 @@ func (sess *session) createGroup(req request) (response, int) {
 	}
 
 	return response{
-		Groups: &groupTree{Groups: []groupNode{{Name: group.Name(), UUID: group.UUID().String()}}},
+		Groups: &groupTree{Groups: []groupNode{{Name: group.Name(), UUID: hexID(group.UUID())}}},
 	}, 0
 }
 
@@ -395,9 +397,11 @@ func customData(db *kdbx.DB, key string) (string, bool) { return db.CustomData(k
 
 func setCustomData(db *kdbx.DB, key, value string) { db.SetCustomData(key, value) }
 
-func uuidHex(entry *kdbx.Entry) string {
-	return entry.UUID().String()
-}
+func uuidHex(entry *kdbx.Entry) string { return hexID(entry.UUID()) }
+
+// hexID writes an identifier as the extension expects it: 32 hex digits, no
+// dashes.
+func hexID(u uuid.UUID) string { return hex.EncodeToString(u[:]) }
 
 func entryByHexUUID(db *kdbx.DB, want string) (*kdbx.Entry, bool) {
 	want = strings.ToLower(strings.TrimSpace(want))
@@ -418,7 +422,7 @@ func groupByHexUUID(db *kdbx.DB, want string) (*kdbx.Group, bool) {
 	}
 	var find func(*kdbx.Group) (*kdbx.Group, bool)
 	find = func(g *kdbx.Group) (*kdbx.Group, bool) {
-		if g.UUID().String() == want {
+		if hexID(g.UUID()) == want {
 			return g, true
 		}
 		for child := range g.Groups() {

@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"uuid"
 )
 
 // The field names KeePass gives special meaning to. Everything else in an entry
@@ -38,7 +39,7 @@ func (e *Entry) Group() *Group { return e.group }
 func (e *Entry) Path() string { return join(e.group.Path(), e.Title()) }
 
 // UUID returns the entry's stable identifier.
-func (e *Entry) UUID() UUID { return parseUUID(e.n.get("UUID")) }
+func (e *Entry) UUID() uuid.UUID { return parseUUID(e.n.get("UUID")) }
 
 func (e *Entry) Title() string    { return e.Field(FieldTitle) }
 func (e *Entry) Username() string { return e.Field(FieldUsername) }
