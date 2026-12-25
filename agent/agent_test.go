@@ -230,9 +230,10 @@ func TestLockWithoutQuickUnlock(t *testing.T) {
 // reports it, locks the agent.
 func TestScreenLock(t *testing.T) {
 	bin := t.TempDir()
+	ready := filepath.Join(bin, "ready")
 	script := `#!/bin/sh
 [ "$1" = --session ] || exit 1
-sleep 0.5
+while [ ! -e "` + ready + `" ]; do sleep 0.05; done
 echo "signal time=1 sender=:1.5 -> destination=(null destination) serial=7 path=/org/freedesktop/ScreenSaver; interface=org.freedesktop.ScreenSaver; member=ActiveChanged"
 echo "   boolean true"
 sleep 5
@@ -247,9 +248,16 @@ sleep 5
 		t.Fatal(err)
 	}
 	server.PutComposite("/a.kdbx", []byte("a"))
-	time.Sleep(2 * time.Second)
+	if err := os.WriteFile(ready, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
 
-	if held, locked := server.Held("/a.kdbx"); held || !locked {
+	held, locked := server.Held("/a.kdbx")
+	for deadline := time.Now().Add(10 * time.Second); (held || !locked) && time.Now().Before(deadline); {
+		time.Sleep(50 * time.Millisecond)
+		held, locked = server.Held("/a.kdbx")
+	}
+	if held || !locked {
 		t.Fatalf("Held() = %v, %v after the screen locked, want false, true", held, locked)
 	}
 }
